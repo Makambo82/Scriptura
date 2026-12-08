@@ -15,7 +15,8 @@
     "api/transcribe-upload.js": { "maxDuration": 300, "memory": 1024 }
   },
   "crons": [
-    { "path": "/api/cron-nettoyage-montages", "schedule": "0 3 * * *" }
+    { "path": "/api/cron-nettoyage-montages", "schedule": "0 3 * * *" },
+    { "path": "/api/data?resource=ping", "schedule": "17 5 * * *" }
   ],
   "headers": [
     { "source": "/sw.js", "headers": [{ "key": "Cache-Control", "value": "public, max-age=0, must-revalidate" }] },

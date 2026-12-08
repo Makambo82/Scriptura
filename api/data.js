@@ -1596,6 +1596,31 @@ export default async function handler(req, res) {
 
   const resource = req.method === 'GET' ? (req.query && req.query.resource) : body.resource;
 
+  // Signal quotidien qui garde le projet Supabase éveillé : le plan gratuit
+  // met la base en pause après environ une semaine sans activité. Appelé une
+  // fois par jour par le cron de vercel.json. Ici et non dans une nouvelle
+  // fonction api/ping.js : Vercel Hobby plafonne à 12 fonctions, on y est, et
+  // un 13e fichier ferait échouer CHAQUE déploiement. Une seule lecture d'une
+  // ligne, avec la clé publique (anon) seulement : aucun secret, aucune
+  // écriture. Un 401/403 (tables fermées au rôle anon) est normal : la requête
+  // a bien atteint PostgreSQL, et c'est elle qui compte comme activité.
+  if (resource === 'ping') {
+    res.setHeader('Cache-Control', 'no-store');
+    if (req.method !== 'GET') return res.status(405).json({ ok: false });
+    const urlPing = (process.env.SUPABASE_URL || '').replace(/\/+$/, '');
+    const clePing = process.env.SUPABASE_ANON_KEY;
+    if (!urlPing || !clePing) return res.status(500).json({ ok: false, raison: 'configuration_absente' });
+    try {
+      const r = await fetch(urlPing + '/rest/v1/generations?select=id&limit=1', {
+        headers: { apikey: clePing },
+        signal: AbortSignal.timeout(8000)
+      });
+      return res.status(200).json({ ok: r.status < 500, base: r.status });
+    } catch (e) {
+      return res.status(502).json({ ok: false, raison: 'base_injoignable' });
+    }
+  }
+
   // Identité du déploiement en ligne, pour la bannière « nouvelle version »
   // (js/pwa.js). Le SHA du commit change dès qu'un fichier du dépôt change
   // sur main, y compris api/ ou la doc, que le ?v= de index.html ne voit pas.
