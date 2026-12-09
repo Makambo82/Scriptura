@@ -69,6 +69,7 @@ const PLAFOND_ANONYME_JOUR = 15; // filet IP, générations gratuites sans code
 // usage normal, seulement de border un abus scripté.
 const PLAFOND_MICRO_EDIT_JOUR = 100;      // couvre ~5 scripts entiers à 20 retouches chacun (MICRO_EDIT_MAX_PAR_SCRIPT côté client)
 const PLAFOND_DETECTION_NICHE_JOUR = 60;  // un appel par nouveau sujet tapé, largement au-dessus d'un usage normal
+const PLAFOND_FICHE_PERSONNAGES_JOUR = 80; // un appel par storyboard (voir genererFichePersonnages, js/storyboard.js)
 
 // LOT 4A, audit ID 2 (Gate Phase 2) : microEditScript/microEditRecit/
 // detectionNiche n'étaient bridés que par le filet journalier ci-dessus
@@ -87,7 +88,12 @@ const PLAFOND_DETECTION_NICHE_JOUR = 60;  // un appel par nouveau sujet tapé, l
 const PLAFONDS_MODE_LEGER = {
   microEditScript: { maxTokens: 300, webSearch: false },
   microEditRecit: { maxTokens: 300, webSearch: false },
-  detectionNiche: { maxTokens: 700, webSearch: false }
+  detectionNiche: { maxTokens: 700, webSearch: false },
+  // Fiche des personnages d'un storyboard : UN appel avant les lots, qui peut
+  // chercher sur internet l'apparence d'une personne réelle nommée. Hors quota
+  // mensuel (un confort de qualité, pas une génération de plus facturée au
+  // créateur), borné par un filet journalier et par un plafond de jetons.
+  storyboardFiche: { maxTokens: 1500, webSearch: true }
 };
 
 // Date réelle du jour, injectée dans CHAQUE appel modèle (voir handler ci-dessous).
@@ -192,6 +198,12 @@ export default async function handler(req, res) {
       verdict = droits.anonyme
         ? await verifierLimiteAnonyme(req, 'generate', PLAFOND_ANONYME_JOUR)
         : await verifierLimiteGenerique(req, code_acces, 'detection-niche', PLAFOND_DETECTION_NICHE_JOUR);
+    } else if (modeDemande === 'storyboardFiche') {
+      // Même logique que detectionNiche : hors quota de génération, filet
+      // journalier (anonyme par IP, identifié par code) contre l'abus.
+      verdict = droits.anonyme
+        ? await verifierLimiteAnonyme(req, 'generate', PLAFOND_ANONYME_JOUR)
+        : await verifierLimiteGenerique(req, code_acces, 'storyboard-fiche', PLAFOND_FICHE_PERSONNAGES_JOUR);
     } else if (modeDemande === 'microEditScript' || modeDemande === 'microEditRecit') {
       // Éditeur IA par passage (Reformuler/Raccourcir/Allonger/Simplifier,
       // voir js/generation.js et js/storytelling.js) : gratuit et hors quota

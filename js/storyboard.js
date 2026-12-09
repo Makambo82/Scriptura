@@ -528,6 +528,56 @@ Réponds UNIQUEMENT en JSON valide sans texte avant ni après : {"miniature":"le
   }
 }
 
+// ═══ FICHE DES PERSONNAGES, établie UNE FOIS pour tout le storyboard ═══
+// Avant : chaque lot de 15 plans décrivait les personnages de mémoire, sans
+// rien vérifier et sans voir les autres lots. Une personne réelle peu connue
+// pouvait recevoir des traits inventés avec aplomb, et le même personnage
+// changeait d'apparence d'un lot à l'autre. Désormais UN appel lit tout le
+// texte, cherche sur internet l'apparence des personnes RÉELLES nommées, et
+// fixe la description de chacun ; chaque lot la reçoit comme source de vérité.
+// Jamais bloquant : sans fiche, le storyboard se génère exactement comme avant.
+const _cacheFichesPersonnages = new Map();
+
+async function genererFichePersonnages(plans) {
+  const texte = tronquerSansCouperEmoji(
+    plans.map((p, i) => `${i + 1}. ${p.text}`).join('\n'), 6000);
+  if (!texte.trim()) return '';
+  if (_cacheFichesPersonnages.has(texte)) return _cacheFichesPersonnages.get(texte);
+
+  const prompt = `Tu prépares un storyboard visuel. Voici le texte narré, découpé en plans :
+"""
+${texte}
+"""
+Dresse la FICHE DES PERSONNAGES : uniquement ceux qui apparaissent ou sont cités (nom propre, ou rôle précis qui revient, par exemple « le journaliste »). Maximum 8, les plus importants.
+
+Pour chacun :
+- "nom" : tel qu'il est écrit dans le texte.
+- "reel" : true si c'est une personne réelle (figure publique ou historique), false si c'est un personnage fictif ou générique.
+- "apparence" : 1 à 3 phrases EN ANGLAIS, concrètes et visuelles : origine et teinte de peau, âge (celui de l'époque évoquée), traits du visage, cheveux ou barbe, signe distinctif, tenue emblématique ou adaptée à l'époque et au contexte du texte.
+
+RECHERCHE INTERNET : pour une personne RÉELLE nommée, fais une recherche (2 au maximum au total) afin de vérifier son apparence réelle plutôt que de te fier à ta seule mémoire. Ne cherche rien pour un personnage fictif ou générique. Si rien de fiable n'est trouvé sur une personne réelle peu connue, décris seulement ce qui est sûr (origine probable d'après le contexte, âge approximatif, tenue) et n'invente AUCUN trait du visage.
+Reste factuel et respectueux, sans caricature ni élément dégradant. S'il n'y a aucun personnage dans le texte, renvoie une liste vide.
+
+Réponds UNIQUEMENT en JSON valide sans texte avant ni après : {"personnages":[{"nom":"...","reel":true,"apparence":"..."}]}`;
+
+  let fiche = '';
+  try {
+    const raw = await callAI(MODEL_RAPIDE, 1500, prompt, undefined, true, 2, 'storyboardFiche', undefined, undefined, 'storyboard');
+    const parsed = parseAIResponse(raw);
+    const liste = parsed && Array.isArray(parsed.personnages) ? parsed.personnages : [];
+    const lignes = liste.slice(0, 8)
+      .filter(p => p && typeof p.nom === 'string' && p.nom.trim() && typeof p.apparence === 'string' && p.apparence.trim())
+      .map(p => `- ${p.nom.trim().slice(0, 80)}${p.reel === true ? ' (real person)' : ''} : ${p.apparence.replace(/\s+/g, ' ').trim().slice(0, 450)}`);
+    if (lignes.length) {
+      fiche = `FICHE DES PERSONNAGES (établie une seule fois pour TOUT le storyboard, c'est la source de vérité) :
+${lignes.join('\n')}
+Chaque fois qu'un de ces personnages apparaît dans un plan, reprends SA description physique ci-dessus (même visage, mêmes cheveux, même tenue emblématique) pour qu'il soit reconnaissable d'un plan à l'autre. N'invente aucun personnage absent de cette liste ni aucun détail qui la contredit. Un personnage absent de la liste se décrit comme d'habitude.`;
+    }
+  } catch (e) { fiche = ''; /* jamais bloquant */ }
+  _cacheFichesPersonnages.set(texte, fiche);
+  return fiche;
+}
+
 // Génère le prompt visuel de chaque plan {text}, lot par lot. onLot(lot,
 // indexDepart) est appelé après CHAQUE lot avec les plans de ce lot (déjà
 // enrichis de leur .visuel), pour un affichage progressif.
@@ -623,6 +673,8 @@ async function genererVisuelsParLots(plans, plat, onLot, aUnProduit) {
   // nombre de lots.
   const cibleProduit = aUnProduit ? nbPlansProduitCible(plans.length) : 0;
   let resteAMarquer = cibleProduit;
+  // Une seule fois, avant le premier lot (voir genererFichePersonnages).
+  const fichePersonnages = await genererFichePersonnages(plans);
 
   for (let i = 0; i < plans.length; i += TAILLE_LOT_VISUELS) {
     const lot = plans.slice(i, i + TAILLE_LOT_VISUELS);
@@ -647,7 +699,7 @@ ${listeTextes}
 Pour CHACUN, dans le même ordre, écris un prompt destiné à un générateur d'images (Midjourney, Firefly, Imagen…), d'une richesse exceptionnelle.
 
 ${STRUCTURE_PROMPT_VISUEL}
-${regleProduitReelVisuels(aUnProduit, infosLot)}
+${fichePersonnages ? fichePersonnages + '\n' : ''}${regleProduitReelVisuels(aUnProduit, infosLot)}
 
 Réponds UNIQUEMENT en JSON valide sans texte avant ni après, avec EXACTEMENT ${lot.length} éléments dans le tableau, dans le même ordre que la liste ci-dessus :
 {"visuels":["prompt du texte 1 se terminant par 9:16","prompt du texte 2 se terminant par 9:16"]}`;
