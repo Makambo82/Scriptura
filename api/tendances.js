@@ -236,8 +236,12 @@ async function rechercherVideos(mot, cursor, tikhubKey, diag) {
       // trop de requêtes...) et on le jetait : le créateur lisait « pas assez
       // de vidéos pour cette niche » alors que la recherche n'avait jamais
       // eu lieu (voir lancer, raison recherche_indisponible).
-      if (diag) { diag.echecsRecherche++; diag.dernierStatutRecherche = r.status; }
-      console.warn('[tendances] recherche TikHub refusée, HTTP ' + r.status + ' pour « ' + mot + ' »');
+      // Les mots de TikHub eux-mêmes (« paramètre manquant », « solde
+      // insuffisant »...) : sans eux, un 400 ne dit pas ce qu'il faut corriger.
+      let detail = '';
+      try { detail = (await r.text()).replace(/\s+/g, ' ').slice(0, 300); } catch (e2) { /* corps illisible */ }
+      if (diag) { diag.echecsRecherche++; diag.dernierStatutRecherche = r.status; diag.dernierDetailRecherche = detail; }
+      console.warn('[tendances] recherche TikHub refusée, HTTP ' + r.status + ' pour « ' + mot + ' » : ' + detail);
       return null;
     }
     const data = await r.json();
@@ -611,7 +615,7 @@ async function construireReserve(niche, zone, cible, tikhubKey) {
   const seuilDate = Math.floor(Date.now() / 1000) - FENETRE_JOURS * 86400;
   const reserveCible = cible * RESERVE_MULTIPLICATEUR;
   const reserve = new Map(); // id -> item allégé, PAS encore filtré par performance
-  const compteurs = { doublons: 0, tropAnciennes: 0, echecsRecherche: 0, dernierStatutRecherche: null };
+  const compteurs = { doublons: 0, tropAnciennes: 0, echecsRecherche: 0, dernierStatutRecherche: null, dernierDetailRecherche: '' };
   const variantes = [];
   let pagesParcourues = 0, raisonArret = null;
 
@@ -627,7 +631,8 @@ async function construireReserve(niche, zone, cible, tikhubKey) {
   return {
     reserve, reserveCible, pagesParcourues, raisonArret,
     doublons: compteurs.doublons, tropAnciennes: compteurs.tropAnciennes, variantes,
-    echecsRecherche: compteurs.echecsRecherche, dernierStatutRecherche: compteurs.dernierStatutRecherche
+    echecsRecherche: compteurs.echecsRecherche, dernierStatutRecherche: compteurs.dernierStatutRecherche,
+    dernierDetailRecherche: compteurs.dernierDetailRecherche
   };
 }
 
@@ -675,7 +680,7 @@ async function lancer(req, res, tikhubKey) {
   // construireReserve cherche aussi un éventuel synonyme (voir
   // variantesNiche) avant de renoncer, la zone est ajoutée à chaque
   // variante individuellement.
-  const { reserve, pagesParcourues, raisonArret, echecsRecherche, dernierStatutRecherche } = await construireReserve(niche, zone, cible, tikhubKey);
+  const { reserve, pagesParcourues, raisonArret, echecsRecherche, dernierStatutRecherche, dernierDetailRecherche } = await construireReserve(niche, zone, cible, tikhubKey);
 
   if (reserve.size < 5) {
     // Aucune vidéo ET la recherche TikHub a échoué : ce n'est PAS la niche qui
@@ -684,7 +689,9 @@ async function lancer(req, res, tikhubKey) {
     // n'est pas touché (il ne l'est qu'après ce point), et le créateur ne
     // doit pas être renvoyé à « élargis ton mot-clé » pour rien.
     if (reserve.size === 0 && echecsRecherche > 0) {
-      return res.status(200).json({ ok: false, raison: 'recherche_indisponible', statut: dernierStatutRecherche, pagesParcourues, raisonArret });
+      // Le détail de TikHub n'est montré qu'au propriétaire (page de test) :
+      // un créateur n'en tire rien.
+      return res.status(200).json({ ok: false, raison: 'recherche_indisponible', statut: dernierStatutRecherche, pagesParcourues, raisonArret, ...(droits.isAdmin ? { detail: dernierDetailRecherche } : {}) });
     }
     return res.status(200).json({ ok: false, raison: 'pas_assez_de_videos', trouvees: reserve.size, pagesParcourues, raisonArret, zone: (zone || '').trim() || null });
   }

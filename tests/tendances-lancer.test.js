@@ -44,7 +44,7 @@ function poserFetchMock(scenario) {
       return { ok: true, json: async () => (scenario.quotaOk != null ? scenario.quotaOk : true) };
     }
     if (u.includes('fetch_general_search')) {
-      if (scenario.rechercheStatut) return { ok: false, status: scenario.rechercheStatut, json: async () => ({}) };
+      if (scenario.rechercheStatut) return { ok: false, status: scenario.rechercheStatut, json: async () => ({}), text: async () => (scenario.rechercheCorps || '') };
       const page = (scenario.pagesRecherche || []).shift();
       return { ok: true, json: async () => (page || { data: { data: [], cursor: null, has_more: false } }) };
     }
@@ -1143,4 +1143,26 @@ test('lancer : recherche qui répond mais vide => toujours pas_assez_de_videos, 
     assert.equal(res.corpsRecu.raison, 'pas_assez_de_videos');
     assert.equal(res.corpsRecu.zone, 'Afrique');
   } finally { restaurer(); }
+});
+
+test('lancer : le message exact de TikHub n\'est montré qu\'à l\'admin, jamais à un créateur', async () => {
+  for (const [code, vuParAdmin] of [[ENV_BASE.CODE_ADMIN, true], ['CODE-PRO', false]]) {
+    const restaurer = poserEnv();
+    poserFetchMock({
+      abonneRows: [{ actif: true, plan: 'pro', jetons_audit: 0 }],
+      quotaOk: true,
+      rechercheStatut: 400,
+      rechercheCorps: '{"detail":{"message":"Parametre   cookie manquant"}}'
+    });
+    const avertir = console.warn; console.warn = () => {};
+    try {
+      const { default: handler } = await import('../api/tendances.js?t=' + Date.now());
+      const res = creerRes();
+      await handler({ method: 'POST', body: { action: 'lancer', niche: 'beauté', code_acces: code, test: vuParAdmin } }, res);
+      assert.equal(res.corpsRecu.raison, 'recherche_indisponible');
+      assert.equal(res.corpsRecu.statut, 400);
+      if (vuParAdmin) assert.equal(res.corpsRecu.detail, '{"detail":{"message":"Parametre cookie manquant"}}', 'l\'admin doit lire les mots de TikHub, espaces compactés');
+      else assert.equal('detail' in res.corpsRecu, false, 'un créateur ne reçoit jamais le détail brut du fournisseur');
+    } finally { console.warn = avertir; restaurer(); }
+  }
 });
