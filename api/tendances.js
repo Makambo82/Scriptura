@@ -224,20 +224,32 @@ async function supabaseAcquerirVerrou(cfg, table, id, dureeMs) {
 }
 
 // ── Recherche TikHub (fetch_general_search, confirmé en prod) ──
-async function rechercherVideos(mot, cursor, tikhubKey) {
+async function rechercherVideos(mot, cursor, tikhubKey, diag) {
   const url = TIKHUB_BASE + '/api/v1/tiktok/web/fetch_general_search?' +
     new URLSearchParams({ keyword: mot, count: 20, cursor: String(cursor || 0) }).toString();
   const ctrl = new AbortController();
   const minuteur = setTimeout(() => ctrl.abort(), 20000);
   try {
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tikhubKey }, signal: ctrl.signal });
-    if (!r.ok) return null;
+    if (!r.ok) {
+      // Le statut HTTP disait pourquoi (clé refusée, crédit TikHub épuisé,
+      // trop de requêtes...) et on le jetait : le créateur lisait « pas assez
+      // de vidéos pour cette niche » alors que la recherche n'avait jamais
+      // eu lieu (voir lancer, raison recherche_indisponible).
+      if (diag) { diag.echecsRecherche++; diag.dernierStatutRecherche = r.status; }
+      console.warn('[tendances] recherche TikHub refusée, HTTP ' + r.status + ' pour « ' + mot + ' »');
+      return null;
+    }
     const data = await r.json();
     const inner = data && data.data;
     const arr = inner && Array.isArray(inner.data) ? inner.data : [];
     const items = arr.map(x => x && x.item).filter(Boolean);
     return { items, cursor: inner ? inner.cursor : cursor, hasMore: !!(inner && inner.has_more) };
-  } catch (e) { return null; }
+  } catch (e) {
+    if (diag) { diag.echecsRecherche++; diag.dernierStatutRecherche = 'reseau'; }
+    console.warn('[tendances] recherche TikHub impossible (' + (e && e.name) + ') pour « ' + mot + ' »');
+    return null;
+  }
   finally { clearTimeout(minuteur); }
 }
 
@@ -562,7 +574,7 @@ async function paginerVariante(motRecherche, reserve, seuilDate, reserveCible, c
   let cursor = 0, page = 0, hasMore = true, pagesSansNouveaute = 0, raisonArret = null;
   while (reserve.size < reserveCible && hasMore && page < PAGES_MAX_RECHERCHE) {
     const tailleAvant = reserve.size;
-    const lot = await rechercherVideos(motRecherche, cursor, tikhubKey);
+    const lot = await rechercherVideos(motRecherche, cursor, tikhubKey, compteurs);
     page++;
     if (!lot) { raisonArret = 'recherche_tikhub_echouee'; break; }
     for (const item of lot.items) {
@@ -599,7 +611,7 @@ async function construireReserve(niche, zone, cible, tikhubKey) {
   const seuilDate = Math.floor(Date.now() / 1000) - FENETRE_JOURS * 86400;
   const reserveCible = cible * RESERVE_MULTIPLICATEUR;
   const reserve = new Map(); // id -> item allégé, PAS encore filtré par performance
-  const compteurs = { doublons: 0, tropAnciennes: 0 };
+  const compteurs = { doublons: 0, tropAnciennes: 0, echecsRecherche: 0, dernierStatutRecherche: null };
   const variantes = [];
   let pagesParcourues = 0, raisonArret = null;
 
@@ -614,7 +626,8 @@ async function construireReserve(niche, zone, cible, tikhubKey) {
 
   return {
     reserve, reserveCible, pagesParcourues, raisonArret,
-    doublons: compteurs.doublons, tropAnciennes: compteurs.tropAnciennes, variantes
+    doublons: compteurs.doublons, tropAnciennes: compteurs.tropAnciennes, variantes,
+    echecsRecherche: compteurs.echecsRecherche, dernierStatutRecherche: compteurs.dernierStatutRecherche
   };
 }
 
@@ -662,10 +675,18 @@ async function lancer(req, res, tikhubKey) {
   // construireReserve cherche aussi un éventuel synonyme (voir
   // variantesNiche) avant de renoncer, la zone est ajoutée à chaque
   // variante individuellement.
-  const { reserve, pagesParcourues, raisonArret } = await construireReserve(niche, zone, cible, tikhubKey);
+  const { reserve, pagesParcourues, raisonArret, echecsRecherche, dernierStatutRecherche } = await construireReserve(niche, zone, cible, tikhubKey);
 
   if (reserve.size < 5) {
-    return res.status(200).json({ ok: false, raison: 'pas_assez_de_videos', trouvees: reserve.size, pagesParcourues, raisonArret });
+    // Aucune vidéo ET la recherche TikHub a échoué : ce n'est PAS la niche qui
+    // est trop pointue, c'est la recherche qui est en panne de notre côté
+    // (crédit TikHub épuisé, clé refusée, service indisponible). Le quota
+    // n'est pas touché (il ne l'est qu'après ce point), et le créateur ne
+    // doit pas être renvoyé à « élargis ton mot-clé » pour rien.
+    if (reserve.size === 0 && echecsRecherche > 0) {
+      return res.status(200).json({ ok: false, raison: 'recherche_indisponible', statut: dernierStatutRecherche, pagesParcourues, raisonArret });
+    }
+    return res.status(200).json({ ok: false, raison: 'pas_assez_de_videos', trouvees: reserve.size, pagesParcourues, raisonArret, zone: (zone || '').trim() || null });
   }
 
   // Assez de vidéos trouvées : SEULEMENT MAINTENANT on consomme le quota

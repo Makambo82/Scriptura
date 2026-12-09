@@ -44,6 +44,7 @@ function poserFetchMock(scenario) {
       return { ok: true, json: async () => (scenario.quotaOk != null ? scenario.quotaOk : true) };
     }
     if (u.includes('fetch_general_search')) {
+      if (scenario.rechercheStatut) return { ok: false, status: scenario.rechercheStatut, json: async () => ({}) };
       const page = (scenario.pagesRecherche || []).shift();
       return { ok: true, json: async () => (page || { data: { data: [], cursor: null, has_more: false } }) };
     }
@@ -1098,5 +1099,48 @@ test('GET debug : une niche SANS synonyme mappé ne cherche qu\'un seul mot-clé
     assert.equal(r.variantes.length, 1, 'une seule variante attendue pour une niche sans synonyme mappé : ' + JSON.stringify(r));
     assert.equal(r.variantes[0].mot, 'histoire');
     assert.equal(appelsAvecCursor, 1, 'un seul appel de pagination réelle attendu (hors sondes sort_type) : ' + appelsAvecCursor);
+  } finally { restaurer(); }
+});
+
+test('lancer : recherche TikHub refusée (crédit épuisé, clé refusée) => recherche_indisponible, PAS « pas assez de vidéos », quota intact', async () => {
+  for (const statut of [402, 403, 500]) {
+    const restaurer = poserEnv();
+    let consommeAppele = false;
+    poserFetchMock({
+      abonneRows: [{ actif: true, plan: 'pro', jetons_audit: 0 }],
+      quotaOk: true,
+      rechercheStatut: statut,
+      custom(u) {
+        if (u.includes('/rest/v1/rpc/consommer_usage')) consommeAppele = true;
+        return null;
+      }
+    });
+    const avertir = console.warn; console.warn = () => {};
+    try {
+      const { default: handler } = await import('../api/tendances.js?t=' + Date.now());
+      const res = creerRes();
+      await handler({ method: 'POST', body: { action: 'lancer', niche: 'beauté', zone: 'Afrique', code_acces: 'CODE-PRO' } }, res);
+      assert.equal(res.statutRecu, 200);
+      assert.equal(res.corpsRecu.ok, false);
+      assert.equal(res.corpsRecu.raison, 'recherche_indisponible', 'HTTP ' + statut + ' : la panne de recherche ne doit pas se lire comme une niche trop pointue');
+      assert.equal(res.corpsRecu.statut, statut);
+      assert.equal(consommeAppele, false, 'jamais de quota décompté pour une recherche qui n\'a pas eu lieu');
+    } finally { console.warn = avertir; restaurer(); }
+  }
+});
+
+test('lancer : recherche qui répond mais vide => toujours pas_assez_de_videos, avec la zone demandée', async () => {
+  const restaurer = poserEnv();
+  poserFetchMock({
+    abonneRows: [{ actif: true, plan: 'pro', jetons_audit: 0 }],
+    quotaOk: true,
+    pagesRecherche: [{ data: { data: [], cursor: null, has_more: false } }]
+  });
+  try {
+    const { default: handler } = await import('../api/tendances.js?t=' + Date.now());
+    const res = creerRes();
+    await handler({ method: 'POST', body: { action: 'lancer', niche: 'niche-vide-test', zone: ' Afrique ', code_acces: 'CODE-PRO' } }, res);
+    assert.equal(res.corpsRecu.raison, 'pas_assez_de_videos');
+    assert.equal(res.corpsRecu.zone, 'Afrique');
   } finally { restaurer(); }
 });

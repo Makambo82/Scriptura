@@ -155,8 +155,19 @@ async function lancerTendances() {
     });
     const j1 = await _tendancesLireReponse(r1);
     if (!j1.ok) {
+      if (j1.raison === 'recherche_indisponible') {
+        // Panne de notre côté, pas un souci de niche. Le détail technique
+        // reste dans la console (et les journaux serveur) : le créateur n'a
+        // rien à en faire, et son analyse du mois n'est pas décomptée.
+        try { console.warn('[tendances] recherche indisponible, statut ' + j1.statut); } catch (e2) {}
+        throw new Error("La recherche TikTok ne répond pas pour le moment. Réessaie dans quelques minutes, ton analyse du mois n'est pas décomptée");
+      }
       if (j1.raison === 'pas_assez_de_videos') {
-        throw new Error("Pas assez de vidéos trouvées pour cette niche (" + (j1.trouvees || 0) + "). Essaie un mot-clé un peu plus large.");
+        const n = j1.trouvees || 0;
+        const trouve = n === 0 ? 'Aucune vidéo récente trouvée' : (n === 1 ? 'Une seule vidéo récente trouvée' : 'Seulement ' + n + ' vidéos récentes trouvées');
+        throw new Error(zone
+          ? trouve + ' pour « ' + niche + ' » en « ' + zone + ' ». Essaie sans zone, ou avec « Monde entier », ton analyse du mois n\'est pas décomptée'
+          : trouve + ' pour « ' + niche + ' ». Essaie une niche un peu plus large, ton analyse du mois n\'est pas décomptée');
       }
       throw new Error((j1.error && j1.error.message) || "Impossible de lancer l'analyse.");
     }
@@ -232,7 +243,10 @@ async function lancerTendances() {
     if (intro) intro.style.display = '';
     document.getElementById('tendancesForm').style.display = '';
     loading.style.display = 'none';
-    err.textContent = 'Erreur : ' + (e.message || 'réessaie') + '.';
+    // Pas de point ajouté à l'aveugle : un message qui finit déjà par une
+    // ponctuation donnait « large.. » à l'écran.
+    const msg = String(e.message || 'réessaie').trim();
+    err.textContent = 'Erreur : ' + msg + (/[.!?…]$/.test(msg) ? '' : '.');
     err.style.display = 'block';
   } finally {
     btn.disabled = false;

@@ -396,3 +396,55 @@ test('Tendances : la niche peut se saisir librement OU se choisir dans une liste
     assert.deepEqual(valeursAvecEsperluette, [], 'aucune valeur d\'option ne doit contenir un "&" littéral (mauvais mot-clé de recherche TikHub)');
   } finally { await navigateur.close(); await arreter(); }
 });
+
+test('Tendances : trois échecs de lancement, trois messages honnêtes, jamais de double point', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    const page = await navigateur.newPage();
+    const erreursJs = [];
+    page.on('pageerror', e => erreursJs.push(e.message));
+    await poserMocksReseau(page, {});
+    let reponse = null;
+    await page.route('**/api/tendances', async (route) => {
+      const body = JSON.parse(route.request().postData() || '{}');
+      if (body.action === 'lancer') return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(reponse) });
+      route.fulfill({ status: 400, contentType: 'application/json', body: JSON.stringify({ error: { message: 'inattendu' } }) });
+    });
+    await page.goto(baseUrl + '/index.html', { waitUntil: 'domcontentloaded' });
+    await connecterAbonne(page, { code: 'PRO-MSG', plan: 'pro' });
+    await page.evaluate(() => { if (typeof revelerModes === 'function') revelerModes(); });
+    await page.waitForTimeout(150);
+    await page.click('button[onclick="ouvrirTendances()"]');
+    await page.waitForTimeout(150);
+
+    const lancer = async (rep, zone) => {
+      reponse = rep;
+      await page.fill('#tendancesInput', 'beauté');
+      await page.fill('#tendancesZoneInput', zone);
+      await page.click('#tendancesGoBtn');
+      await page.waitForFunction(() => document.getElementById('tendancesError').style.display === 'block');
+      const t = await page.evaluate(() => document.getElementById('tendancesError').textContent);
+      await page.evaluate(() => { document.getElementById('tendancesError').style.display = 'none'; });
+      return t;
+    };
+
+    const panne = await lancer({ ok: false, raison: 'recherche_indisponible', statut: 402 }, 'Afrique');
+    assert.match(panne, /recherche TikTok ne répond pas/, 'une panne de recherche ne doit pas accuser la niche');
+    assert.match(panne, /pas décomptée/);
+    assert.ok(!/niche|mot-clé/i.test(panne), 'aucun conseil de reformuler la niche quand c\'est une panne');
+    assert.ok(!/\.\.|—/.test(panne), 'jamais de double point ni de tiret cadratin : ' + panne);
+
+    const avecZone = await lancer({ ok: false, raison: 'pas_assez_de_videos', trouvees: 0 }, 'Afrique');
+    assert.match(avecZone, /Aucune vidéo récente trouvée pour « beauté » en « Afrique »/);
+    assert.match(avecZone, /sans zone/);
+    assert.ok(!/\.\.|—/.test(avecZone), 'ponctuation : ' + avecZone);
+
+    const sansZone = await lancer({ ok: false, raison: 'pas_assez_de_videos', trouvees: 3 }, '');
+    assert.match(sansZone, /Seulement 3 vidéos récentes trouvées pour « beauté »/);
+    assert.match(sansZone, /niche un peu plus large/);
+    assert.ok(!/\.\.|—/.test(sansZone), 'ponctuation : ' + sansZone);
+
+    if (erreursJs.length) throw new Error('Exceptions JS : ' + erreursJs.join(' | '));
+  } finally { await navigateur.close(); await arreter(); }
+});
