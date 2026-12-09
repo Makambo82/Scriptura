@@ -594,7 +594,9 @@ test('le compte de plans produit ne se multiplie pas par le nombre de lots', asy
     const r = await page.evaluate(async () => {
       // 32 plans, donc trois lots (15 + 15 + 2). Cible attendue : 5, plafond.
       const quotas = [];
-      window.callAI = async (modele, max, prompt) => {
+      window.callAI = async (modele, max, prompt, reessais, recherche, usages, mode) => {
+        // La fiche des personnages (un appel avant les lots) n'est pas un lot.
+        if (mode === 'storyboardFiche') return JSON.stringify({ personnages: [] });
         const m = prompt.match(/DANS CE LOT, marque EXACTEMENT (\d+) plan/);
         const rien = /DANS CE LOT, ne marque AUCUN plan/.test(prompt);
         quotas.push(rien ? 0 : (m ? Number(m[1]) : null));
