@@ -15,7 +15,8 @@ const ENV_BASE = {
   SUPABASE_URL: 'https://exemple.supabase.co',
   SUPABASE_SERVICE_ROLE_KEY: 'cle-service-role-test',
   TIKHUB_API_KEY: 'cle-tikhub-test',
-  CODE_ADMIN: 'ADMIN-TEST'
+  CODE_ADMIN: 'ADMIN-TEST',
+  TENDANCES_PAUSE_REESSAI_MS: '0'
 };
 
 function creerRes() {
@@ -44,6 +45,12 @@ function poserFetchMock(scenario) {
       return { ok: true, json: async () => (scenario.quotaOk != null ? scenario.quotaOk : true) };
     }
     if (u.includes('fetch_general_search')) {
+      if (scenario.rechercheSequence) {
+        // Une réponse par appel : 'ok' = page vide valide, un nombre = refus HTTP.
+        const etape = scenario.rechercheSequence.shift();
+        if (typeof etape === 'number') return { ok: false, status: etape, json: async () => ({}), text: async () => 'Request failed. Please retry.' };
+        if (etape && etape.items) return { ok: true, json: async () => ({ data: { data: etape.items, cursor: null, has_more: false } }) };
+      }
       if (scenario.rechercheStatut) return { ok: false, status: scenario.rechercheStatut, json: async () => ({}), text: async () => (scenario.rechercheCorps || '') };
       const page = (scenario.pagesRecherche || []).shift();
       return { ok: true, json: async () => (page || { data: { data: [], cursor: null, has_more: false } }) };
@@ -1165,4 +1172,70 @@ test('lancer : le message exact de TikHub n\'est montré qu\'à l\'admin, jamais
       else assert.equal('detail' in res.corpsRecu, false, 'un créateur ne reçoit jamais le détail brut du fournisseur');
     } finally { console.warn = avertir; restaurer(); }
   }
+});
+
+test('lancer : un « Request failed. Please retry » passager (HTTP 400) est retenté et la recherche aboutit', async () => {
+  const restaurer = poserEnv();
+  let recherches = 0;
+  poserFetchMock({
+    abonneRows: [{ actif: true, plan: 'pro', jetons_audit: 0 }],
+    quotaOk: true,
+    rechercheSequence: [400, 400, { items: video5FillerItems() }],
+    custom(u) { if (u.includes('fetch_general_search')) recherches++; return null; }
+  });
+  try {
+    const { default: handler } = await import('../api/tendances.js?t=' + Date.now());
+    const res = creerRes();
+    await handler({ method: 'POST', body: { action: 'lancer', niche: 'niche-sans-synonyme', code_acces: 'CODE-PRO' } }, res);
+    assert.equal(res.corpsRecu.ok, true, 'deux refus passagers puis une réponse valide : l\'analyse doit démarrer, pas échouer');
+    assert.equal(recherches, 3, 'trois appels : le premier et deux réessais');
+  } finally { restaurer(); }
+});
+
+test('lancer : 402/403 (crédit, clé) ne sont JAMAIS retentés, une seule tentative par mot-clé', async () => {
+  for (const statut of [401, 402, 403]) {
+    const restaurer = poserEnv();
+    let recherches = 0;
+    poserFetchMock({
+      abonneRows: [{ actif: true, plan: 'pro', jetons_audit: 0 }],
+      quotaOk: true,
+      rechercheStatut: statut,
+      custom(u) { if (u.includes('fetch_general_search')) recherches++; return null; }
+    });
+    const avertir = console.warn; console.warn = () => {};
+    try {
+      const { default: handler } = await import('../api/tendances.js?t=' + Date.now());
+      const res = creerRes();
+      await handler({ method: 'POST', body: { action: 'lancer', niche: 'niche-sans-synonyme', code_acces: 'CODE-PRO' } }, res);
+      assert.equal(res.corpsRecu.raison, 'recherche_indisponible');
+      assert.equal(recherches, 1, 'HTTP ' + statut + ' : un second essai n\'y changerait rien et coûterait du temps');
+    } finally { console.warn = avertir; restaurer(); }
+  }
+});
+
+test('sonde admin (?debug=1) : toutes les variantes de recherche sont essayées et les mots de TikHub remontent en cas d\'échec', async () => {
+  const restaurer = poserEnv();
+  const appeles = [];
+  poserFetchMock({
+    abonneRows: [],
+    custom(u) {
+      if (u.includes('api.tikhub.io')) {
+        appeles.push(u);
+        return { ok: false, status: 400, json: async () => ({}), text: async () => '{"detail":{"message":"Request failed. Please retry."}}' };
+      }
+      return null;
+    }
+  });
+  const avertir = console.warn; console.warn = () => {};
+  try {
+    const { default: handler } = await import('../api/tendances.js?t=' + Date.now());
+    const res = creerRes();
+    await handler({ method: 'GET', query: { mot: 'niche-sans-synonyme', debug: '1', code_acces: ENV_BASE.CODE_ADMIN } }, res);
+    assert.equal(res.statutRecu, 200);
+    const candidats = res.corpsRecu._debug.candidats;
+    assert.ok(candidats.length >= 6, 'au moins six variantes comparées : ' + candidats.length);
+    assert.ok(candidats.some(c => /app v3/.test(c.nom)), 'les routes de recherche « app » sont sondées aussi');
+    assert.ok(candidats.every(c => c.statut === 400 && /Request failed/.test(c.extrait)), 'chaque échec montre le texte exact de TikHub');
+    assert.ok(appeles.some(u => u.includes('/tiktok/app/v3/')), 'la sonde appelle bien les routes app');
+  } finally { console.warn = avertir; restaurer(); }
 });

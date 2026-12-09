@@ -40,6 +40,7 @@
 </div>
 
 <button id="btn">Lancer l'analyse</button>
+<button id="btnSonde" style="background:#3a4a3d">Tester seulement la recherche TikHub (sonde)</button>
 
 <div id="journal"></div>
 
@@ -49,6 +50,28 @@ function log(msg) {
   journal.textContent += (journal.textContent ? '\n\n' : '') + msg;
   journal.scrollTop = journal.scrollHeight;
 }
+
+document.getElementById('btnSonde').addEventListener('click', async () => {
+  const niche = document.getElementById('niche').value.trim();
+  const code = document.getElementById('code').value.trim();
+  const btn = document.getElementById('btnSonde');
+  if (!niche || !code) { alert('Renseigne la niche et le code d\'accès.'); return; }
+  btn.disabled = true;
+  journal.textContent = '';
+  try {
+    log('Sonde de la recherche pour « ' + niche + ' » (plusieurs variantes, aucun quota consommé)…');
+    const r = await fetch('/api/tendances?' + new URLSearchParams({ mot: niche, debug: '1', code_acces: code }).toString());
+    const j = await r.json();
+    const c = (j._debug && j._debug.candidats) || [];
+    // Résumé court d'abord (une ligne par variante), détail complet ensuite.
+    log('RÉSUMÉ\n' + c.map(x => (x.statut || x.erreur) + '  ' + x.nom + (x.extrait ? '\n     ' + x.extrait.slice(0, 160) : '')).join('\n'));
+    log('DÉTAIL :\n' + JSON.stringify(j, null, 2));
+  } catch (e) {
+    log('Erreur : ' + e.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
 
 document.getElementById('btn').addEventListener('click', async () => {
   const niche = document.getElementById('niche').value.trim();

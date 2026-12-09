@@ -224,7 +224,9 @@ async function supabaseAcquerirVerrou(cfg, table, id, dureeMs) {
 }
 
 // ── Recherche TikHub (fetch_general_search, confirmé en prod) ──
-async function rechercherVideos(mot, cursor, tikhubKey, diag) {
+// Un appel, sans réessai : renvoie { items, cursor, hasMore } ou, en cas
+// d'échec, { echec: true, statut, detail } (statut HTTP, ou 'reseau').
+async function rechercherVideosUneFois(mot, cursor, tikhubKey) {
   const url = TIKHUB_BASE + '/api/v1/tiktok/web/fetch_general_search?' +
     new URLSearchParams({ keyword: mot, count: 20, cursor: String(cursor || 0) }).toString();
   const ctrl = new AbortController();
@@ -232,17 +234,11 @@ async function rechercherVideos(mot, cursor, tikhubKey, diag) {
   try {
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tikhubKey }, signal: ctrl.signal });
     if (!r.ok) {
-      // Le statut HTTP disait pourquoi (clé refusée, crédit TikHub épuisé,
-      // trop de requêtes...) et on le jetait : le créateur lisait « pas assez
-      // de vidéos pour cette niche » alors que la recherche n'avait jamais
-      // eu lieu (voir lancer, raison recherche_indisponible).
-      // Les mots de TikHub eux-mêmes (« paramètre manquant », « solde
+      // Les mots de TikHub eux-mêmes (« Request failed », « solde
       // insuffisant »...) : sans eux, un 400 ne dit pas ce qu'il faut corriger.
       let detail = '';
       try { detail = (await r.text()).replace(/\s+/g, ' ').slice(0, 300); } catch (e2) { /* corps illisible */ }
-      if (diag) { diag.echecsRecherche++; diag.dernierStatutRecherche = r.status; diag.dernierDetailRecherche = detail; }
-      console.warn('[tendances] recherche TikHub refusée, HTTP ' + r.status + ' pour « ' + mot + ' » : ' + detail);
-      return null;
+      return { echec: true, statut: r.status, detail };
     }
     const data = await r.json();
     const inner = data && data.data;
@@ -250,11 +246,33 @@ async function rechercherVideos(mot, cursor, tikhubKey, diag) {
     const items = arr.map(x => x && x.item).filter(Boolean);
     return { items, cursor: inner ? inner.cursor : cursor, hasMore: !!(inner && inner.has_more) };
   } catch (e) {
-    if (diag) { diag.echecsRecherche++; diag.dernierStatutRecherche = 'reseau'; }
-    console.warn('[tendances] recherche TikHub impossible (' + (e && e.name) + ') pour « ' + mot + ' »');
-    return null;
+    return { echec: true, statut: 'reseau', detail: (e && e.name) || '' };
   }
   finally { clearTimeout(minuteur); }
+}
+
+// Pause entre deux essais (réglable : les tests la mettent à 0).
+const PAUSE_REESSAI_RECHERCHE_MS = process.env.TENDANCES_PAUSE_REESSAI_MS != null ? Number(process.env.TENDANCES_PAUSE_REESSAI_MS) : 1500;
+// Échecs qui peuvent passer au second essai : l'API de TikHub, qui relaie
+// TikTok, répond parfois « Request failed. Please retry » (HTTP 400, non
+// facturé, retour du 9 décembre) comme 429/5xx/réseau. Pas 401/402/403 : clé
+// ou crédit, un second essai n'y change rien.
+const STATUTS_A_REESSAYER = new Set([400, 408, 425, 429, 500, 502, 503, 504, 'reseau']);
+
+async function rechercherVideos(mot, cursor, tikhubKey, diag) {
+  let rep = await rechercherVideosUneFois(mot, cursor, tikhubKey);
+  for (let essai = 1; rep.echec && STATUTS_A_REESSAYER.has(rep.statut) && essai <= 2; essai++) {
+    await new Promise(resolve => setTimeout(resolve, PAUSE_REESSAI_RECHERCHE_MS * essai));
+    rep = await rechercherVideosUneFois(mot, cursor, tikhubKey);
+  }
+  if (!rep.echec) return rep;
+  // Le statut HTTP disait pourquoi (clé refusée, crédit épuisé, requête
+  // rejetée...) et on le jetait : le créateur lisait « pas assez de vidéos
+  // pour cette niche » alors que la recherche n'avait jamais eu lieu (voir
+  // lancer, raison recherche_indisponible).
+  if (diag) { diag.echecsRecherche++; diag.dernierStatutRecherche = rep.statut; diag.dernierDetailRecherche = rep.detail; }
+  console.warn('[tendances] recherche TikHub refusée, ' + rep.statut + ' pour « ' + mot + ' » : ' + rep.detail);
+  return null;
 }
 
 // Ne garde QUE les champs utiles (la réponse brute de TikHub est massive :
@@ -861,7 +879,15 @@ async function avancer(req, res, tikhubKey, elevenKey) {
 // (une poignée d'appels recherche, aucun téléchargement/transcription).
 const CANDIDATS_RECHERCHE = [
   { nom: 'fetch_general_search (pertinence, tri actuel de lancer())', chemin: '/api/v1/tiktok/web/fetch_general_search', params: (mot) => ({ keyword: mot, count: 20 }) },
-  { nom: 'fetch_general_search (sort_type=1, essai "plus aimées")', chemin: '/api/v1/tiktok/web/fetch_general_search', params: (mot) => ({ keyword: mot, count: 20, sort_type: 1 }) }
+  { nom: 'fetch_general_search (sort_type=1, essai "plus aimées")', chemin: '/api/v1/tiktok/web/fetch_general_search', params: (mot) => ({ keyword: mot, count: 20, sort_type: 1 }) },
+  // Ajoutés le 9 décembre : la recherche web répond « Request failed » (HTTP
+  // 400). Variantes à comparer d'un coup pour savoir laquelle répond encore,
+  // avant de toucher à lancer() : la même route sans count, avec offset, puis
+  // les deux routes de recherche de l'API « app » de TikHub (sans cookie).
+  { nom: 'web fetch_general_search (keyword seul)', chemin: '/api/v1/tiktok/web/fetch_general_search', params: (mot) => ({ keyword: mot }) },
+  { nom: 'web fetch_general_search (keyword + offset)', chemin: '/api/v1/tiktok/web/fetch_general_search', params: (mot) => ({ keyword: mot, offset: 0 }) },
+  { nom: 'app v3 fetch_general_search_result', chemin: '/api/v1/tiktok/app/v3/fetch_general_search_result', params: (mot) => ({ keyword: mot, offset: 0, sort_type: 0, publish_time: 0 }) },
+  { nom: 'app v3 fetch_video_search_result', chemin: '/api/v1/tiktok/app/v3/fetch_video_search_result', params: (mot) => ({ keyword: mot, offset: 0, count: 20, sort_type: 0, publish_time: 0 }) }
 ];
 function formeDonnees(v, profondeur) {
   if (profondeur > 9 || v == null) return v === null ? null : typeof v;
@@ -877,7 +903,11 @@ async function testerCandidat(candidat, mot, tikhubKey) {
     const r = await fetch(url, { headers: { Authorization: 'Bearer ' + tikhubKey } });
     out.statut = r.status;
     let data = null;
-    try { data = await r.json(); } catch (e) { out.nonJson = true; }
+    let texte = '';
+    try { texte = await r.text(); data = JSON.parse(texte); } catch (e) { out.nonJson = true; }
+    // Échec : les mots exacts de TikHub (la « forme » ci-dessous tronque les
+    // phrases à 80 caractères).
+    if (!r.ok) out.extrait = texte.replace(/\s+/g, ' ').slice(0, 400);
     if (data) {
       out.forme = formeDonnees(data, 0);
       // Vues brutes des 20 premiers résultats : le moyen le plus rapide de
