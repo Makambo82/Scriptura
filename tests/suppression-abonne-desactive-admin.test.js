@@ -40,9 +40,11 @@ test('bouton "Supprimer" : visible seulement pour un code désactivé (jamais le
       supabaseClient = { from() { return { select() { return { in() { return Promise.resolve({ data: [], error: null }); } }; } }; } };
     });
     await page.evaluate(() => ouvrirTableauDeBord());
-    await page.waitForTimeout(300);
+    // On attend le rendu réel, pas un délai fixe : sur une machine de CI lente
+    // 300 ms ne suffisent pas, et la liste s'ouvrait avant d'avoir ses données.
+    await page.waitForSelector('#adminStats .score-card', { timeout: 15000 });
     await page.evaluate(() => toggleListeAbonnesAdmin());
-    await page.waitForTimeout(300);
+    await page.waitForSelector('#listeAbonnesAdminList > div', { timeout: 15000 });
 
     const lignes = await page.evaluate(() => {
       return Array.from(document.querySelectorAll('#listeAbonnesAdminList > div')).map(div => ({
@@ -95,9 +97,11 @@ test('clic sur "Supprimer" : annulé sans confirmation, exécuté avec confirmat
       supabaseClient = { from() { return { select() { return { in() { return Promise.resolve({ data: [], error: null }); } }; } }; } };
     });
     await page.evaluate(() => ouvrirTableauDeBord());
-    await page.waitForTimeout(300);
+    // On attend le rendu réel, pas un délai fixe : sur une machine de CI lente
+    // 300 ms ne suffisent pas, et la liste s'ouvrait avant d'avoir ses données.
+    await page.waitForSelector('#adminStats .score-card', { timeout: 15000 });
     await page.evaluate(() => toggleListeAbonnesAdmin());
-    await page.waitForTimeout(300);
+    await page.waitForSelector('#listeAbonnesAdminList > div', { timeout: 15000 });
 
     // ── Annulé (confirm() renvoie false) : aucun appel réseau, la ligne reste ──
     await page.evaluate(() => { window.confirm = () => false; });
@@ -157,9 +161,11 @@ test('serveur refuse (code introuvable ou encore actif) : la ligne reste, pas de
       supabaseClient = { from() { return { select() { return { in() { return Promise.resolve({ data: [], error: null }); } }; } }; } };
     });
     await page.evaluate(() => ouvrirTableauDeBord());
-    await page.waitForTimeout(300);
+    // On attend le rendu réel, pas un délai fixe : sur une machine de CI lente
+    // 300 ms ne suffisent pas, et la liste s'ouvrait avant d'avoir ses données.
+    await page.waitForSelector('#adminStats .score-card', { timeout: 15000 });
     await page.evaluate(() => toggleListeAbonnesAdmin());
-    await page.waitForTimeout(300);
+    await page.waitForSelector('#listeAbonnesAdminList > div', { timeout: 15000 });
     await page.evaluate(() => { window.confirm = () => true; });
     await page.evaluate(() => {
       const div = Array.from(document.querySelectorAll('#listeAbonnesAdminList > div')).find(d => d.textContent.includes('BRAD-A3M8'));
