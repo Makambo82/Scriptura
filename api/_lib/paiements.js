@@ -177,8 +177,26 @@ async function creerPaiement(cfg, saspay, params) {
     if (!ligne) return { ok: false, erreur: 'code_introuvable' };
     planExistant = ligne.plan;
   }
+  // Contrôles AVANT d'encaisser : jamais un paiement dont l'activation serait
+  // ensuite impossible ou injuste.
+  if (codeExistant && (plan === 'creator' || plan === 'pro')) {
+    const existant = String(planExistant || '').toLowerCase();
+    // Un code jeton ne se renouvelle pas (pas de date de fin) : pour s'abonner,
+    // on achète un NOUVEAU code.
+    if (existant === 'jeton') return { ok: false, erreur: 'code_jeton_non_renouvelable' };
+    // Jamais de rétrogradation par un paiement : Pro vers Creator.
+    if (existant === 'pro' && plan === 'creator') return { ok: false, erreur: 'plan_inferieur' };
+  }
   const offre = calculerOffre({ plan, qte: params.qte, planExistant });
   if (offre.erreur) return { ok: false, erreur: offre.erreur };
+
+  // Dernier garde-fou AVANT d'enregistrer et d'encaisser (filets anti-abus de
+  // l'appelant) : seules les demandes valides qui vont réellement faire sonner
+  // un téléphone sont comptées, pas une faute de frappe.
+  if (typeof params.avantEncaissement === 'function') {
+    const permis = await params.avantEncaissement({ telephone });
+    if (!permis || permis.ok === false) return { ok: false, erreur: 'trop_de_tentatives' };
+  }
 
   const id = randomUUID();
   const ins = await sb(cfg, 'POST', 'paiements', {

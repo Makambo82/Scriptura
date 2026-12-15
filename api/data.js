@@ -13,10 +13,11 @@
 //  resource=generations | series | profil | admin-stats | montages-video
 // ═══════════════════════════════════════════════════════════
 
-import { configSaspay, configSaspayUtilisable, productionAutorisee, lireTarifs } from './_lib/saspay.js';
+import { configSaspay, configSaspayUtilisable, reseauxProposes, lireTarifs } from './_lib/saspay.js';
 import { traiterWebhookSaspay } from './_lib/saspay-webhook.js';
 import { creerPaiement, verifierEtActiver } from './_lib/paiements.js';
-import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, codeAccesRefuse } from './_lib/acces.js';
+import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, verifierLimiteGenerique, codeAccesRefuse } from './_lib/acces.js';
+import { createHash } from 'node:crypto';
 
 function config() {
   // Slash final retiré (incident vécu : une variable d'environnement
@@ -677,8 +678,8 @@ async function handleAdminStats(req, res, cfg, body) {
   // La clé SasPay (SASPAY_SECRET_KEY) ne quitte jamais le serveur.
   if (body?.action === 'paiement-etat') {
     const sp = configSaspay();
-    const mode = !sp ? null : (sp.test ? 'test' : (productionAutorisee() ? 'live' : 'live_verrouille'));
-    return res.status(200).json({ ok: true, configure: !!sp, mode });
+    const mode = !sp ? null : (sp.test ? 'test' : 'live');
+    return res.status(200).json({ ok: true, configure: !!sp, mode, desactive: configSaspayUtilisable().erreur === 'paiement_desactive' });
   }
   // Réseaux et frais du compte SasPay (GET /pricing/my-rates/), tels que
   // SasPay les renvoie, bornés en taille. Lecture seule, aucune clé renvoyée.
@@ -1623,6 +1624,69 @@ async function handleMontageStorage(req, res, cfg, body) {
   return res.status(400).json({ ok: false, error: { message: 'action inconnue' } });
 }
 
+// ═══ PAIEMENT EN LIGNE, OUVERT AUX CRÉATEURS (SasPay) ═══
+// Trois actions, sans compte requis (le client n'a pas encore de code) :
+//   options : le paiement en ligne est-il disponible, quels réseaux, quels prix
+//   creer   : lance un paiement (le prix est décidé ici, jamais par le client)
+//   statut  : relit le statut chez SasPay et, si SUCCESS, active l'accès (une
+//             seule fois) et renvoie le code d'accès au payeur
+// L'identifiant d'un paiement est un UUID aléatoire, connu seulement du payeur :
+// c'est lui, et lui seul, qui permet de retrouver son code. Interrupteur
+// d'arrêt : SASPAY_DESACTIVER=1 dans Vercel (le parcours retombe sur WhatsApp).
+// Filets anti-abus : par IP et par numéro (chaque paiement fait sonner un
+// téléphone, un numéro ne doit pas pouvoir être harcelé).
+const PLAFOND_PAIEMENT_CREER_IP_JOUR = 12;
+const PLAFOND_PAIEMENT_CREER_TEL_JOUR = 5;
+const PLAFOND_PAIEMENT_STATUT_IP_JOUR = 600;
+
+async function handlePaiementPublic(req, res, body) {
+  res.setHeader('Cache-Control', 'no-store');
+  if (req.method !== 'POST') return res.status(405).json({ ok: false });
+  const action = body && body.action;
+  const cfg = config();
+  const utilisable = configSaspayUtilisable();
+  const disponible = !!cfg && !utilisable.erreur;
+
+  if (action === 'options') {
+    return res.status(200).json({
+      ok: true, disponible, devise: 'XOF', pays: 'BJ',
+      reseaux: disponible ? reseauxProposes() : []
+    });
+  }
+  if (action !== 'creer' && action !== 'statut') return res.status(400).json({ ok: false, erreur: 'action_inconnue' });
+  // Aucun détail technique côté public (clé absente, interrupteur...) : le
+  // parcours se contente de proposer WhatsApp.
+  if (!disponible) return res.status(200).json({ ok: false, erreur: 'paiement_indisponible' });
+  const sp = utilisable.cfg;
+
+  try {
+    if (action === 'creer') {
+      const reseau = String(body.reseau || '').trim().toLowerCase();
+      if (!reseauxProposes().some(r => r.code === reseau)) return res.status(200).json({ ok: false, erreur: 'reseau_invalide' });
+      // Pays imposé (Bénin) : rien d'autre n'est proposé aujourd'hui.
+      const rep = await creerPaiement(cfg, sp, {
+        ...body, reseau, pays: 'BJ',
+        // Compté seulement pour une demande VALIDE, juste avant d'encaisser.
+        avantEncaissement: async ({ telephone }) => {
+          const ip = await verifierLimiteGenerique(req, null, 'paiement-creer', PLAFOND_PAIEMENT_CREER_IP_JOUR);
+          if (!ip.ok) return { ok: false };
+          const empreinte = createHash('sha256').update(String(telephone).replace(/\D/g, '')).digest('hex').slice(0, 16);
+          return verifierLimiteGenerique(req, 'TEL' + empreinte, 'paiement-tel', PLAFOND_PAIEMENT_CREER_TEL_JOUR);
+        }
+      });
+      if (rep.ok) return res.status(200).json({ ok: true, id: rep.id, statut: rep.statut, lien: rep.lien, instructions: rep.instructions, montant: rep.montant, devise: rep.devise });
+      return res.status(200).json({ ok: false, erreur: rep.erreur, detail: rep.erreur === 'saspay_refuse' ? String(rep.detail || '').slice(0, 200) : undefined });
+    }
+    const lim = await verifierLimiteGenerique(req, null, 'paiement-statut', PLAFOND_PAIEMENT_STATUT_IP_JOUR);
+    if (!lim.ok) return res.status(200).json({ ok: false, erreur: 'trop_de_tentatives' });
+    const rep = await verifierEtActiver(cfg, sp, body.id);
+    if (!rep.ok) return res.status(200).json({ ok: false, erreur: rep.erreur });
+    return res.status(200).json({ ok: true, statut: rep.statut, code: rep.code || null, plan: rep.plan, expireLe: rep.expireLe || null, jetons: rep.jetons != null ? rep.jetons : null, montant: rep.montant });
+  } catch (e) {
+    return res.status(200).json({ ok: false, erreur: 'indisponible' });
+  }
+}
+
 // ═══ POINT D'ENTRÉE COMMUN ═══
 
 export default async function handler(req, res) {
@@ -1675,6 +1739,7 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true, deploiement: id ? String(id).slice(0, 40) : null });
   }
 
+  if (resource === 'paiement') return handlePaiementPublic(req, res, body);
   if (resource === 'presence') return handlePresence(req, res, body);
   if (resource === 'presence-admin') return handlePresenceAdmin(req, res, body);
   if (resource === 'preuveSociale') return handlePreuveSociale(req, res);

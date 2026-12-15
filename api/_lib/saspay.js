@@ -46,20 +46,35 @@ function configSaspay() {
   return { cle, base, test: cle.startsWith('sk_test_') };
 }
 
-// PRODUCTION VERROUILLÉE PAR DÉFAUT : une clé qui n'est pas sk_test_ (donc
-// sk_live_, de l'argent RÉEL) n'est utilisée que si SASPAY_AUTORISER_PRODUCTION
-// vaut 1 dans Vercel. Sans ce second geste volontaire, une clé de production
-// collée par erreur à la place de la clé de test ne peut débiter personne.
-function productionAutorisee() {
-  return (process.env.SASPAY_AUTORISER_PRODUCTION || '').trim() === '1';
+// INTERRUPTEUR D'ARRÊT : SASPAY_DESACTIVER=1 dans Vercel coupe le paiement en
+// ligne d'un coup (création, vérification, confirmations), sans toucher au
+// code. Le parcours de l'app retombe alors sur WhatsApp. À utiliser au
+// moindre doute (comportement étrange de SasPay, fraude...).
+function paiementDesactive() {
+  return (process.env.SASPAY_DESACTIVER || '').trim() === '1';
+}
+
+// Réseaux de paiement proposés au client, par défaut MTN Bénin (le seul code
+// documenté par SasPay : mtn_bj). Les autres se déclarent dans Vercel sans
+// toucher au code, après les avoir lus dans « Voir les réseaux et les frais »
+// du Tableau de bord : SASPAY_RESEAUX="mtn_bj:MTN Mobile Money,moov_bj:Moov Money".
+const RESEAUX_PAR_DEFAUT = [{ code: 'mtn_bj', libelle: 'MTN Mobile Money' }];
+function reseauxProposes() {
+  const brut = (process.env.SASPAY_RESEAUX || '').trim();
+  if (!brut) return RESEAUX_PAR_DEFAUT;
+  const liste = brut.split(',').map(x => x.trim()).filter(Boolean).map(x => {
+    const [code, ...reste] = x.split(':');
+    return { code: String(code || '').trim().toLowerCase(), libelle: reste.join(':').trim() };
+  }).filter(r => /^[a-z0-9_]{2,30}$/.test(r.code)).map(r => ({ code: r.code, libelle: r.libelle || r.code }));
+  return liste.length ? liste : RESEAUX_PAR_DEFAUT;
 }
 
 // { cfg } si on peut appeler SasPay, sinon { erreur } :
-// saspay_non_configure | production_verrouillee.
+// saspay_non_configure | paiement_desactive.
 function configSaspayUtilisable() {
+  if (paiementDesactive()) return { erreur: 'paiement_desactive' };
   const cfg = configSaspay();
   if (!cfg) return { erreur: 'saspay_non_configure' };
-  if (!cfg.test && !productionAutorisee()) return { erreur: 'production_verrouillee' };
   return { cfg };
 }
 
@@ -193,7 +208,8 @@ async function lireTarifs(cfg) {
 export {
   configSaspay,
   configSaspayUtilisable,
-  productionAutorisee,
+  paiementDesactive,
+  reseauxProposes,
   creerPaiementSoftpay,
   verifierPaiement,
   lireTarifs,

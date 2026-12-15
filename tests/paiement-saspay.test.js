@@ -220,7 +220,7 @@ test('api/data.js : les actions paiement-* sont réservées au fondateur, et ét
     // Admin : état, création, statut, puis le code.
     res = creerRes();
     await handler({ method: 'POST', body: { resource: 'admin-stats', action: 'paiement-etat', code_acces: 'ADMIN-TEST' }, headers: {}, query: {} }, res);
-    assert.deepEqual(res.corpsRecu, { ok: true, configure: true, mode: 'test' });
+    assert.deepEqual(res.corpsRecu, { ok: true, configure: true, mode: 'test', desactive: false });
     assert.ok(!JSON.stringify(res.corpsRecu).includes('sk_test'));
 
     res = creerRes();
@@ -240,7 +240,7 @@ test('api/data.js : les actions paiement-* sont réservées au fondateur, et ét
     assert.deepEqual(res.corpsRecu, { ok: false, erreur: 'saspay_non_configure' });
     res = creerRes();
     await handler({ method: 'POST', body: { resource: 'admin-stats', action: 'paiement-etat', code_acces: 'ADMIN-TEST' }, headers: {}, query: {} }, res);
-    assert.deepEqual(res.corpsRecu, { ok: true, configure: false, mode: null });
+    assert.deepEqual(res.corpsRecu, { ok: true, configure: false, mode: null, desactive: false });
   } finally { restaurer(); }
 });
 
@@ -248,35 +248,4 @@ test('vercel : toujours 12 fonctions au plus (aucun nouveau fichier dans api/)',
   const fs = require('fs'), path = require('path');
   const n = fs.readdirSync(path.join(__dirname, '..', 'api')).filter(f => f.endsWith('.js')).length;
   assert.ok(n <= 12, 'plus de 12 fonctions : Vercel Hobby refuse le déploiement (' + n + ')');
-});
-
-test('PRODUCTION VERROUILLÉE : une clé sk_live_ ne débite personne tant que SASPAY_AUTORISER_PRODUCTION n\'est pas à 1', async () => {
-  const { etat, env } = monde({ statutSaspay: 'SUCCESS' });
-  const restaurer = avecEnv({ ...env, SASPAY_SECRET_KEY: 'sk_live_VRAIE_CLE_PRODUCTION' });
-  try {
-    const { default: handler } = await import('../api/data.js?t=' + Date.now());
-    const appel = async (action, extra) => {
-      const res = creerRes();
-      await handler({ method: 'POST', body: { resource: 'admin-stats', action, code_acces: 'ADMIN-TEST', ...extra }, headers: {}, query: {} }, res);
-      return res.corpsRecu;
-    };
-
-    // Verrouillée par défaut : l'état le dit, création et statut sont refusés, SasPay n'est jamais appelé.
-    assert.deepEqual(await appel('paiement-etat'), { ok: true, configure: true, mode: 'live_verrouille' });
-    assert.deepEqual(await appel('paiement-creer', { plan: 'creator', ...CLIENT }), { ok: false, erreur: 'production_verrouillee' });
-    assert.deepEqual(await appel('paiement-statut', { id: '11111111-2222-3333-4444-555555555555' }), { ok: false, erreur: 'production_verrouillee' });
-    assert.equal(etat.appelsSaspay.length, 0, 'aucun appel à SasPay avec une clé de production non autorisée');
-    assert.equal(etat.paiements.length, 0, 'et rien n\'est même enregistré');
-
-    // Autorisée volontairement : ça repart, en « live ».
-    process.env.SASPAY_AUTORISER_PRODUCTION = '1';
-    assert.deepEqual(await appel('paiement-etat'), { ok: true, configure: true, mode: 'live' });
-    const c = await appel('paiement-creer', { plan: 'creator', ...CLIENT });
-    assert.equal(c.ok, true);
-    assert.equal(etat.paiements[0].mode, 'live');
-
-    // Une valeur autre que « 1 » n'autorise rien.
-    process.env.SASPAY_AUTORISER_PRODUCTION = 'true';
-    assert.equal((await appel('paiement-etat')).mode, 'live_verrouille');
-  } finally { restaurer(); }
 });

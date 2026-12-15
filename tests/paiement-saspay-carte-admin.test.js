@@ -112,24 +112,24 @@ test('clé non configurée, refus de SasPay, paiement échoué : message clair, 
   } finally { await navigateur.close(); await arreter(); }
 });
 
-test('clé de production non autorisée : badge « production verrouillée » et consigne claire, sans tiret cadratin', async () => {
+test('paiement coupé par l\'interrupteur : badge « coupé », consigne claire, sans tiret cadratin', async () => {
   const { baseUrl, arreter } = await demarrerServeur();
   const navigateur = await lancerNavigateur();
   try {
     const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (body) => {
       if (body.resource !== 'admin-stats') return undefined;
-      if (body.action === 'paiement-etat') return { ok: true, configure: true, mode: 'live_verrouille' };
-      if (body.action === 'paiement-creer') return { ok: false, erreur: 'production_verrouillee' };
+      if (body.action === 'paiement-etat') return { ok: true, configure: true, mode: 'live', desactive: true };
+      if (body.action === 'paiement-creer') return { ok: false, erreur: 'paiement_desactive' };
       return undefined;
     });
     await page.evaluate(() => chargerEtatPaiement());
-    await page.waitForFunction(() => /production verrouillée/.test(document.getElementById('carteSaspay').textContent));
+    await page.waitForFunction(() => /coupé/.test(document.getElementById('carteSaspay').textContent));
     const texte = await page.evaluate(() => document.getElementById('carteSaspay').textContent);
-    assert.match(texte, /sk_test_/, 'on dit quelle clé mettre');
+    assert.match(texte, /SASPAY_DESACTIVER/, 'on dit quelle variable rouvre le paiement');
     assert.ok(!/—/.test(texte));
     await remplir(page);
     await page.click('#paiementBtn');
-    await page.waitForFunction(() => /production est verrouillée/.test(document.getElementById('paiementResultat').textContent));
+    await page.waitForFunction(() => /est coupé/.test(document.getElementById('paiementResultat').textContent));
     if (erreursJs.length) throw new Error('Exceptions JS : ' + erreursJs.join(' | '));
   } finally { await navigateur.close(); await arreter(); }
 });

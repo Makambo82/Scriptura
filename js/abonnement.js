@@ -792,6 +792,8 @@ function acheterPack(index) {
   const packs = PACKS_AUDIT[_packsProfilCourant] || PACKS_AUDIT.nonabonne;
   const p = packs[index];
   if (!p) return;
+  // Paiement en ligne (Mobile Money) d'abord ; WhatsApp si indisponible.
+  if (typeof demarrerPaiementEnLigne === 'function' && demarrerPaiementEnLigne({ type: 'pack', qte: p.qte })) return;
   const prixFmt = formaterNombre(p.prix) + ' FCFA';
   const msg = 'Bonjour, je veux acheter ' + p.label + ' Scriptura (diagnostic ou série), ' + prixFmt;
   window.open('https://wa.me/22995056424?text=' + encodeURIComponent(msg), '_blank');
@@ -805,5 +807,7 @@ function choisirPlan(cle) {
   const p = PLANS[cle];
   if (!p) return;
   closePlans();
+  // Paiement en ligne (Mobile Money) d'abord ; WhatsApp si indisponible.
+  if (typeof demarrerPaiementEnLigne === 'function' && demarrerPaiementEnLigne({ type: 'abonnement', plan: cle })) return;
   window.open('https://wa.me/22995056424?text=' + encodeURIComponent(p.wa), '_blank');
 }

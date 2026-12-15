@@ -33,7 +33,9 @@ const _PAIEMENT_ERREURS = {
   code_introuvable: 'Ce code existant est introuvable.',
   code_jeton_non_renouvelable: 'Un code jeton ne se renouvelle pas : choisis un pack de jetons.',
   saspay_non_configure: 'La clé SasPay n\'est pas configurée (variable SASPAY_SECRET_KEY dans Vercel).',
-  production_verrouillee: 'La clé SasPay en place n\'est pas une clé de test (sk_test_...). Par sécurité, la production est verrouillée : remplace-la par ta clé de test dans Vercel, puis redéploie.',
+  paiement_desactive: 'Le paiement en ligne est coupé (variable SASPAY_DESACTIVER = 1 dans Vercel).',
+  plan_inferieur: 'Ce code a déjà un plan supérieur : un paiement ne rétrograde jamais.',
+  trop_de_tentatives: 'Trop de tentatives aujourd\'hui, réessaie demain.',
   enregistrement_impossible: 'Impossible d\'enregistrer le paiement : la table « paiements » existe-t-elle dans Supabase ?',
   indisponible: 'Service indisponible, réessaie.'
 };
@@ -50,19 +52,19 @@ function carteSaspayHTML() {
   const e = _paiementEtat;
   const badge = !e ? '' : (!e.configure
     ? '<span class="ds-tag" style="margin-left:8px">non configuré</span>'
-    : (e.mode === 'test'
-      ? '<span class="ds-tag-ok" style="margin-left:8px">mode test</span>'
-      : (e.mode === 'live_verrouille'
-        ? '<span class="ds-tag" style="margin-left:8px;color:var(--gold)">production verrouillée</span>'
-        : '<span class="ds-tag" style="margin-left:8px;color:var(--gold)">production, argent réel</span>')));
+    : (e.desactive
+      ? '<span class="ds-tag" style="margin-left:8px;color:var(--gold)">coupé</span>'
+      : (e.mode === 'test'
+        ? '<span class="ds-tag-ok" style="margin-left:8px">mode test</span>'
+        : '<span class="ds-tag-ok" style="margin-left:8px">production</span>')));
   const aide = e && !e.configure
-    ? '<p class="gen-note" style="margin-top:10px">Ajoute la clé de test SasPay dans Vercel (Settings, Environment Variables, <strong>SASPAY_SECRET_KEY</strong>), puis redéploie.</p>'
-    : (e && e.mode === 'live_verrouille'
-      ? '<p class="gen-note" style="margin-top:10px">La clé en place n\'est pas une clé de test (elle ne commence pas par <strong>sk_test_</strong>). Aucun paiement ne part tant que ce n\'est pas corrigé : remplace-la par ta clé de test dans Vercel, puis redéploie.</p>'
+    ? '<p class="gen-note" style="margin-top:10px">Ajoute la clé SasPay dans Vercel (Settings, Environment Variables, <strong>SASPAY_SECRET_KEY</strong>), puis redéploie.</p>'
+    : (e && e.desactive
+      ? '<p class="gen-note" style="margin-top:10px">Le paiement en ligne est coupé par la variable <strong>SASPAY_DESACTIVER</strong>. Les créateurs passent par WhatsApp. Retire la variable et redéploie pour le rouvrir.</p>'
       : '');
   return `<div class="score-card" id="carteSaspay">
     <div class="score-title">Paiement <span style="text-transform:none">SasPay</span>${badge}</div>
-    <p class="gen-note" style="margin-top:6px">Banc d'essai fondateur : rien n'est visible des créateurs. Le prix est fixé côté serveur.</p>
+    <p class="gen-note" style="margin-top:6px">Paiement en ligne des créateurs. Ici tu peux lancer un vrai paiement pour toi (argent réel en production). Le prix est fixé côté serveur.</p>
     ${aide}
     <div class="btn-grid" style="margin-top:12px">
       <button type="button" class="grid-btn active" data-paiement-plan="creator" onclick="choisirPlanPaiement('creator', this)">Creator</button>
@@ -153,7 +155,7 @@ async function chargerEtatPaiement() {
   try {
     const j = await _paiementAppel({ action: 'paiement-etat' });
     if (!j || j.ok !== true) return;
-    _paiementEtat = { configure: !!j.configure, mode: j.mode };
+    _paiementEtat = { configure: !!j.configure, mode: j.mode, desactive: !!j.desactive };
     const carte = document.getElementById('carteSaspay');
     if (carte) {
       // Remplace seulement l'en-tête : les champs déjà saisis ne sont pas touchés.

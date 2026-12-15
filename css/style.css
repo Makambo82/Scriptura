@@ -4741,3 +4741,22 @@ body.hero-focus .hero-retour::first-letter,
 /* Filet : le panneau de montage ne doit jamais apparaître sans clic.
    Bloque même si un JS pose .active par erreur au chargement. */
 #montageModal:not(.active){display:none !important}
+
+/* ── PAIEMENT EN LIGNE (js/paiement-ligne.js) ──
+   Même habillage que les autres pop-ups (rappel-modal), avec défilement
+   interne : le formulaire dépasse la hauteur d'un petit écran. */
+.paiement-modal{max-height:92vh;max-height:92dvh;overflow-y:auto;text-align:left}
+.paiement-modal .rappel-title{text-align:center}
+.paiement-modal .rappel-tag{text-align:center}
+.pl-texte{font-size:0.86rem;line-height:1.6;color:var(--text-secondary);margin:0 0 6px}
+.pl-petit{font-size:0.74rem;line-height:1.55;color:var(--muted);margin:10px 0 0}
+.pl-suivi{font-size:0.82rem;color:var(--gold-light);margin:14px 0 0;text-align:center}
+.pl-reseau{font-size:0.8rem;color:var(--text-secondary);margin:8px 2px 0}
+.pl-case{display:flex;gap:10px;align-items:flex-start;font-size:0.8rem;line-height:1.45;color:var(--text-secondary);margin-top:10px;cursor:pointer}
+.pl-case input{margin-top:3px;accent-color:var(--gold)}
+.pl-btn{display:block;width:100%;margin-top:14px;text-align:center;text-decoration:none;box-sizing:border-box}
+.pl-alt{display:block;text-align:center;font-size:0.78rem;color:var(--gold-light);text-decoration:none;margin-top:14px;border-bottom:1px solid transparent}
+.pl-alt:hover{border-bottom-color:var(--gold)}
+.pl-alt-btn{background:none;border:none;width:100%;cursor:pointer;font-family:inherit}
+.pl-code{font-family:'Russo One',sans-serif;font-size:1.5rem;letter-spacing:0.08em;color:var(--gold-light);text-align:center;padding:16px 10px;margin:14px 0 4px;border:1px solid var(--border);border-radius:14px;background:var(--gold-pale);word-break:break-all;user-select:all}
+
