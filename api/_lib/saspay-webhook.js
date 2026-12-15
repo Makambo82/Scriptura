@@ -25,6 +25,11 @@
 //  URL à déclarer : https://<le site>/api/data?resource=saspay-webhook
 //  Événements utiles : transaction.success, transaction.failed,
 //  transaction.cancelled (et webhook.test pour valider la configuration).
+//
+//  ORDRE À RESPECTER À LA CRÉATION : SasPay teste l'adresse AVANT de donner le
+//  secret de signature. La route répond donc 200 à tout ce qui n'est pas un
+//  événement de paiement (visite, ping, webhook.test, même sans secret
+//  configuré), puis on met le secret dans Vercel.
 // ═══════════════════════════════════════════════════════════════════════
 
 import { createHmac, timingSafeEqual } from 'node:crypto';
@@ -79,32 +84,54 @@ function entete(req, nom) {
   return Array.isArray(v) ? v[0] : v;
 }
 
+// Etat de la signature d'un événement NON paiement (test, ping de création) :
+// renvoyé dans la réponse pour aider au diagnostic, sans jamais rien traiter.
+function etatSignature(corpsBrut, secret, req) {
+  if (!secret) return 'secret_non_configure';
+  if (!corpsBrut) return 'corps_illisible';
+  const sig = verifierSignature({
+    corpsBrut, secret,
+    signature: entete(req, 'x-webhook-signature'),
+    timestamp: entete(req, 'x-webhook-timestamp')
+  });
+  return sig.ok ? 'valide' : 'invalide_' + sig.raison;
+}
+
 // cfgSb : { url, key } Supabase (service_role).
+//
+// RÈGLE : seul un événement de PAIEMENT correctement signé déclenche quelque
+// chose. Tout le reste (visite, test, ping envoyé par SasPay à la création du
+// webhook, corps vide) reçoit 200 sans rien traiter : SasPay vérifie l'adresse
+// AVANT de donner le secret de signature, une réponse d'erreur à ce moment-là
+// empêchait de créer le webhook (« cet endpoint ne répond pas correctement »).
 async function traiterWebhookSaspay(req, res, cfgSb) {
   res.setHeader('Cache-Control', 'no-store');
+  if (req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS') return res.status(200).json({ ok: true, service: 'saspay-webhook' });
   if (req.method !== 'POST') return res.status(405).json({ ok: false });
 
   const secret = (process.env.SASPAY_WEBHOOK_SECRET || '').trim();
-  if (!secret) return res.status(503).json({ ok: false, erreur: 'webhook_non_configure' });
-
   const corpsBrut = await lireCorpsBrut(req);
-  if (!corpsBrut) return res.status(400).json({ ok: false, erreur: 'corps_illisible' });
 
+  let evenement = null;
+  if (corpsBrut) { try { evenement = JSON.parse(corpsBrut.toString('utf8')); } catch (e) { /* corps non JSON */ } }
+  else if (req.body && typeof req.body === 'object') evenement = req.body; // déjà analysé : on peut lire le nom, pas vérifier la signature
+  const nom = String((evenement && typeof evenement === 'object' && evenement.event) || entete(req, 'x-webhook-event') || '');
+
+  // Pas un événement de paiement : 200, rien n'est traité.
+  if (!EVENEMENTS_DE_PAIEMENT.has(nom)) {
+    return res.status(200).json({ ok: true, test: nom === 'webhook.test', ignore: nom ? 'evenement_non_traite' : 'ping', signature: etatSignature(corpsBrut, secret, req) });
+  }
+
+  // À partir d'ici : un vrai événement de paiement. Il faut le secret, le corps
+  // brut et une signature valide.
+  if (!secret) return res.status(503).json({ ok: false, erreur: 'webhook_non_configure' });
+  if (!corpsBrut) return res.status(400).json({ ok: false, erreur: 'corps_illisible' });
   const sig = verifierSignature({
     corpsBrut, secret,
     signature: entete(req, 'x-webhook-signature'),
     timestamp: entete(req, 'x-webhook-timestamp')
   });
   if (!sig.ok) return res.status(401).json({ ok: false, erreur: sig.raison });
-
-  let evenement = null;
-  try { evenement = JSON.parse(corpsBrut.toString('utf8')); } catch (e) { /* corps non JSON */ }
-  if (!evenement || typeof evenement !== 'object') return res.status(400).json({ ok: false, erreur: 'corps_invalide' });
-  const nom = String(evenement.event || entete(req, 'x-webhook-event') || '');
-
-  // Test envoyé depuis le tableau de bord SasPay : valide la signature, rien de plus.
-  if (nom === 'webhook.test') return res.status(200).json({ ok: true, test: true });
-  if (!EVENEMENTS_DE_PAIEMENT.has(nom)) return res.status(200).json({ ok: true, ignore: 'evenement_non_traite' });
   if (!cfgSb) return res.status(500).json({ ok: false, erreur: 'base_indisponible' });
 
   const utilisable = configSaspayUtilisable();

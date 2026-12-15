@@ -111,13 +111,13 @@ test('signature invalide, horodatage périmé, secret absent, corps illisible, m
     assert.equal((await appelerWebhook(handler, requete({ evenement: evt, secret: 'autre-secret' }))).code, 401, 'signé avec un autre secret');
     assert.equal((await appelerWebhook(handler, requete({ evenement: evt, ts: Math.floor(Date.now() / 1000) - 600 }))).code, 401, 'rejoué 10 minutes plus tard');
     assert.equal((await appelerWebhook(handler, requete({ evenement: evt, entetes: { 'x-webhook-signature': '' } }))).code, 401, 'signature absente');
-    assert.equal((await appelerWebhook(handler, requete({ corps: 'ceci n\'est pas du JSON' }))).code, 400, 'corps non JSON mais bien signé');
-    assert.equal((await appelerWebhook(handler, requete({ evenement: evt, method: 'GET' }))).code, 405);
+    assert.equal((await appelerWebhook(handler, requete({ evenement: evt, method: 'PUT' }))).code, 405, 'méthode inattendue');
 
-    // Corps déjà consommé par un analyseur : on ne devine pas, on refuse.
-    const deja = requete({ evenement: evt });
+    // Corps déjà consommé par un analyseur, sur un événement qui SE DIT paiement
+    // (en-tête) : on ne peut pas vérifier la signature, on refuse (SasPay réessaiera).
+    const deja = requete({ evenement: evt, entetes: { 'x-webhook-event': 'transaction.success' } });
     await new Promise(r => { deja.on('end', r); deja.resume(); });
-    assert.equal((await appelerWebhook(handler, deja)).code, 400, 'corps déjà lu : illisible, refusé');
+    assert.equal((await appelerWebhook(handler, deja)).code, 400, 'corps déjà lu sur un événement de paiement : refusé');
 
     assert.equal(etat.appelsSaspay.length, avant, 'aucun de ces refus n\'a déclenché un appel à SasPay');
     assert.equal(etat.abonnes.length, 0);
@@ -133,7 +133,9 @@ test('webhook.test valide la configuration sans rien toucher ; paiement inconnu 
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     const t = await appelerWebhook(handler, requete({ evenement: { event: 'webhook.test', data: {} } }));
-    assert.deepEqual([t.code, t.corps.test], [200, true]);
+    assert.deepEqual([t.code, t.corps.test, t.corps.signature], [200, true, 'valide'], 'le test dit si la signature est bonne');
+    const mauvaise = await appelerWebhook(handler, requete({ evenement: { event: 'webhook.test', data: {} }, secret: 'autre' }));
+    assert.deepEqual([mauvaise.code, mauvaise.corps.signature], [200, 'invalide_signature_invalide'], 'un test reste en 200 même mal signé, mais le dit');
     const inconnu = await appelerWebhook(handler, requete({ evenement: { event: 'transaction.success', data: { id: 'autre-produit-999' } } }));
     assert.equal(inconnu.code, 200);
     assert.equal(inconnu.corps.ignore, 'paiement_inconnu');
@@ -241,4 +243,35 @@ test('api/data.js : « voir les réseaux et les frais » est réservé au fondat
     assert.match(ok.corps.texte, /mtn_bj/);
     assert.ok(!JSON.stringify(ok.corps).includes('sk_test'));
   } finally { global.fetch = fetchBase; restaurer(); }
+});
+
+test('CRÉATION DU WEBHOOK chez SasPay : l\'adresse répond 200 à une visite, à un ping vide ou non JSON, même sans secret configuré, et ne traite rien', async () => {
+  // SasPay teste l'adresse AVANT de donner le secret de signature : « cet
+  // endpoint ne répond pas correctement » empêchait de créer le webhook.
+  const { etat, env } = monde({ statutSaspay: 'SUCCESS' });
+  const restaurer = avecEnv({ ...env, SASPAY_WEBHOOK_SECRET: '' });
+  try {
+    const { default: handler } = await import('../api/data.js?t=' + Date.now());
+    await paiementEnAttente(env, etat);
+    const avant = etat.appelsSaspay.length;
+
+    for (const method of ['GET', 'HEAD', 'OPTIONS']) {
+      const r = await appelerWebhook(handler, requete({ evenement: {}, method }));
+      assert.equal(r.code, 200, method);
+    }
+    const vide = await appelerWebhook(handler, requete({ corps: '', signature: 'x' }));
+    assert.equal(vide.code, 200, 'ping à corps vide');
+    const nonJson = await appelerWebhook(handler, requete({ corps: 'ping' }));
+    assert.equal(nonJson.code, 200, 'ping non JSON');
+    const test = await appelerWebhook(handler, requete({ evenement: { event: 'webhook.test', data: {} } }));
+    assert.deepEqual([test.code, test.corps.test, test.corps.signature], [200, true, 'secret_non_configure'], 'sans secret : 200 et le dit');
+
+    assert.equal(etat.appelsSaspay.length, avant, 'aucun de ces tests n\'a déclenché de vérification');
+    assert.equal(etat.abonnes.length, 0, 'et rien n\'est activé');
+
+    // Mais un vrai événement de paiement, lui, exige le secret.
+    const reel = await appelerWebhook(handler, requete({ evenement: { event: 'transaction.success', data: { id: 'sp-123' } } }));
+    assert.equal(reel.code, 503);
+    assert.equal(etat.abonnes.length, 0);
+  } finally { restaurer(); }
 });
