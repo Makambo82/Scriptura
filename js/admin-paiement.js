@@ -81,6 +81,7 @@ function carteSaspayHTML() {
     <input type="text" class="ctx-input" id="paiementReseau" value="mtn_bj" placeholder="Réseau, ex. mtn_bj" maxlength="30" style="margin-top:8px"/>
     <input type="text" class="ctx-input" id="paiementCodeExistant" placeholder="Code existant (facultatif)" maxlength="30" style="margin-top:8px;text-transform:uppercase"/>
     <button type="button" class="btn-generate" style="margin-top:12px;width:100%" id="paiementBtn" onclick="lancerPaiementSaspay()">Lancer le paiement</button>
+    <button type="button" class="grid-btn" style="margin-top:10px;width:100%" id="paiementReseauxBtn" onclick="voirReseauxPaiement()">Voir les réseaux et les frais</button>
     <div id="paiementResultat" style="display:none;margin-top:12px;border-top:1px solid var(--border-soft);padding-top:12px"></div>
   </div>`;
 }
@@ -101,6 +102,28 @@ function choisirQtePaiement(btn) {
 function _paiementQteChoisie() {
   const b = document.querySelector('#paiementQte [data-paiement-qte].active');
   return b ? parseInt(b.getAttribute('data-paiement-qte'), 10) || 1 : 1;
+}
+
+// Réseaux (codes à saisir dans « Réseau ») et frais du compte SasPay, tels que
+// SasPay les renvoie : lecture seule.
+async function voirReseauxPaiement() {
+  const btn = document.getElementById('paiementReseauxBtn');
+  if (!btn || btn.disabled) return;
+  btn.disabled = true;
+  _paiementAfficher('<p class="gen-note">Lecture des réseaux et des frais chez SasPay…</p>');
+  try {
+    const rep = await _paiementAppel({ action: 'paiement-reseaux' });
+    if (!rep || rep.ok !== true) {
+      _paiementAfficher('<div class="error-box" style="display:block">' + _paiementEsc(_paiementMessage(rep)) + '</div>');
+    } else {
+      _paiementAfficher('<p class="gen-note">Réponse de SasPay (réseaux, frais, réseaux qui demandent un code OTP) :</p>'
+        + '<pre style="white-space:pre-wrap;word-break:break-word;font-size:0.72rem;max-height:320px;overflow:auto;margin-top:8px;color:var(--text-secondary)">' + _paiementEsc(rep.texte) + '</pre>');
+    }
+  } catch (e) {
+    _paiementAfficher('<div class="error-box" style="display:block">Service indisponible, réessaie.</div>');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 function _paiementPlanChoisi() {

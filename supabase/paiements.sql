@@ -32,4 +32,10 @@ create table if not exists paiements (
 
 alter table paiements enable row level security;
 
+-- Comptabilité (ajoutées après coup, sans risque si la table existe déjà) :
+-- montant_debite = ce que le client a réellement déboursé (frais compris en
+-- mode ADD_ON), montant_net = ce qui revient au marchand (net_amount SasPay).
+alter table paiements add column if not exists montant_debite numeric;
+alter table paiements add column if not exists montant_net numeric;
+
 create index if not exists paiements_statut_idx on paiements (statut, cree_le desc);

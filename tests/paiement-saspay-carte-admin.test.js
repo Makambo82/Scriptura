@@ -133,3 +133,25 @@ test('clé de production non autorisée : badge « production verrouillée » et
     if (erreursJs.length) throw new Error('Exceptions JS : ' + erreursJs.join(' | '));
   } finally { await navigateur.close(); await arreter(); }
 });
+
+test('« Voir les réseaux et les frais » affiche la réponse de SasPay sans l\'interpréter, échappée ; une erreur reste lisible', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    let ok = true;
+    const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (body) => {
+      if (body.resource !== 'admin-stats' || body.action !== 'paiement-reseaux') return undefined;
+      return ok ? { ok: true, texte: '{"networks":[{"code":"mtn_bj","note":"<img src=x onerror=window.__xss=1>"}]}' }
+        : { ok: false, erreur: 'saspay_refuse', detail: 'Compte suspendu.' };
+    });
+    await page.click('#paiementReseauxBtn');
+    await page.waitForFunction(() => /mtn_bj/.test(document.getElementById('paiementResultat').textContent));
+    assert.equal(await page.evaluate(() => window.__xss), undefined, 'le texte renvoyé par SasPay est échappé, jamais interprété');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#paiementResultat img').length), 0);
+    ok = false;
+    await page.click('#paiementReseauxBtn');
+    await page.waitForFunction(() => /Compte suspendu/.test(document.getElementById('paiementResultat').textContent));
+    assert.equal(await page.evaluate(() => document.getElementById('paiementReseauxBtn').disabled), false);
+    if (erreursJs.length) throw new Error('Exceptions JS : ' + erreursJs.join(' | '));
+  } finally { await navigateur.close(); await arreter(); }
+});

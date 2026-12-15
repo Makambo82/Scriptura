@@ -13,7 +13,8 @@
 //  resource=generations | series | profil | admin-stats | montages-video
 // ═══════════════════════════════════════════════════════════
 
-import { configSaspay, configSaspayUtilisable, productionAutorisee } from './_lib/saspay.js';
+import { configSaspay, configSaspayUtilisable, productionAutorisee, lireTarifs } from './_lib/saspay.js';
+import { traiterWebhookSaspay } from './_lib/saspay-webhook.js';
 import { creerPaiement, verifierEtActiver } from './_lib/paiements.js';
 import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, codeAccesRefuse } from './_lib/acces.js';
 
@@ -678,6 +679,15 @@ async function handleAdminStats(req, res, cfg, body) {
     const sp = configSaspay();
     const mode = !sp ? null : (sp.test ? 'test' : (productionAutorisee() ? 'live' : 'live_verrouille'));
     return res.status(200).json({ ok: true, configure: !!sp, mode });
+  }
+  // Réseaux et frais du compte SasPay (GET /pricing/my-rates/), tels que
+  // SasPay les renvoie, bornés en taille. Lecture seule, aucune clé renvoyée.
+  if (body?.action === 'paiement-reseaux') {
+    const utilisable = configSaspayUtilisable();
+    if (utilisable.erreur) return res.status(200).json({ ok: false, erreur: utilisable.erreur });
+    const rep = await lireTarifs(utilisable.cfg);
+    if (!rep.ok) return res.status(200).json({ ok: false, erreur: 'saspay_refuse', detail: rep.erreur });
+    return res.status(200).json({ ok: true, texte: JSON.stringify(rep.data, null, 1).slice(0, 12000) });
   }
   if (body?.action === 'paiement-creer' || body?.action === 'paiement-statut') {
     const utilisable = configSaspayUtilisable();
@@ -1616,6 +1626,13 @@ async function handleMontageStorage(req, res, cfg, body) {
 // ═══ POINT D'ENTRÉE COMMUN ═══
 
 export default async function handler(req, res) {
+  // Confirmations de paiement SasPay (voir api/_lib/saspay-webhook.js). TOUT EN
+  // PREMIER : la signature se vérifie sur le corps BRUT, qu'il faut lire
+  // avant que quoi que ce soit n'accède à req.body (analyse JSON). La route
+  // se reconnaît à la query, pas au corps. Pas de nouvelle fonction Vercel :
+  // le plafond Hobby est de 12.
+  if (req.query && req.query.resource === 'saspay-webhook') return traiterWebhookSaspay(req, res, config());
+
   let body = req.body;
   if (typeof body === 'string') { try { body = JSON.parse(body); } catch (e) { body = {}; } }
   body = body || {};

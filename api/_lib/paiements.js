@@ -194,7 +194,9 @@ async function creerPaiement(cfg, saspay, params) {
     client: { email, prenom: prenom || 'Client', nom, telephone },
     // Notre identifiant sert de clé d'idempotence : un nouvel essai réseau de
     // CETTE demande ne débite jamais le client deux fois.
-    idempotence: id
+    idempotence: id,
+    // Renvoyé dans les confirmations (webhooks) : retrouve NOTRE paiement.
+    metadata: { paiement_id: id, plan, app: 'scriptura' }
   });
   if (!rep.ok) {
     await sb(cfg, 'PATCH', 'paiements?id=eq.' + id, { statut: 'echoue', erreur: String(rep.erreur || '').slice(0, 240) }, 'return=minimal');
@@ -213,6 +215,22 @@ function resultat(l, extra) {
 async function lireLigne(cfg, id) {
   const r = await sb(cfg, 'GET', 'paiements?id=eq.' + encodeURIComponent(id) + '&select=*');
   return r.ok && Array.isArray(r.data) && r.data[0] ? r.data[0] : null;
+}
+
+// Retrouve NOTRE paiement à partir d'une confirmation de SasPay : par
+// l'identifiant du paiement chez SasPay, sinon par notre identifiant renvoyé
+// dans `metadata.paiement_id`. null si inconnu.
+async function trouverPaiement(cfg, { saspayId, paiementId }) {
+  const UUID = /^[0-9a-f-]{36}$/i;
+  if (saspayId) {
+    const r = await sb(cfg, 'GET', 'paiements?saspay_id=eq.' + encodeURIComponent(String(saspayId)) + '&select=id');
+    if (r.ok && Array.isArray(r.data) && r.data[0]) return r.data[0].id;
+  }
+  if (paiementId && UUID.test(String(paiementId))) {
+    const r = await sb(cfg, 'GET', 'paiements?id=eq.' + encodeURIComponent(String(paiementId)) + '&select=id');
+    if (r.ok && Array.isArray(r.data) && r.data[0]) return r.data[0].id;
+  }
+  return null;
 }
 
 // Interroge SasPay et, si (et seulement si) le paiement est réussi, active
@@ -267,7 +285,13 @@ async function verifierEtActiver(cfg, saspay, id) {
     return { ok: false, erreur: 'activation_echouee', detail: act.erreur };
   }
   await sb(cfg, 'PATCH', 'paiements?id=eq.' + id, { code_acces: act.code }, 'return=minimal');
+  // Comptabilité : ce que le client a déboursé et ce qui nous revient. À part
+  // et sans conséquence si ça échoue (colonnes absentes d'une ancienne version
+  // de la table) : l'accès, lui, est déjà donné.
+  if (v.montantNet != null || v.montantDebite != null) {
+    await sb(cfg, 'PATCH', 'paiements?id=eq.' + id, { montant_net: v.montantNet, montant_debite: v.montantDebite }, 'return=minimal').catch(() => {});
+  }
   return resultat({ ...reserve.data[0], code_acces: act.code, statut: 'reussi' }, { expireLe: act.expireLe || null, jetons: act.jetons != null ? act.jetons : null });
 }
 
-export { creerPaiement, verifierEtActiver, calculerOffre, activerOffre, prenomNettoye, PRIX };
+export { creerPaiement, verifierEtActiver, trouverPaiement, calculerOffre, activerOffre, prenomNettoye, PRIX };

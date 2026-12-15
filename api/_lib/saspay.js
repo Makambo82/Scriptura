@@ -22,9 +22,15 @@
 const BASE_DEFAUT = 'https://api.saspay.me/api/v1';
 const DELAI_MS = 15000;
 
+// Chemins CONFIRMÉS par le guide d'intégration officiel de SasPay (SKILL.md) :
+// POST /payments/softpay/ et GET /payments/{id}/verify/. Ne pas utiliser
+// /payments/softpay/initialize/ ni /settlements/ : citées dans certaines pages
+// mais absentes de la spécification OpenAPI.
 const CHEMINS = {
   softpay: '/payments/softpay/',
-  verifier: (id) => '/payments/' + encodeURIComponent(id) + '/verify/'
+  verifier: (id) => '/payments/' + encodeURIComponent(id) + '/verify/',
+  tarifs: '/pricing/my-rates/',   // réseaux, frais, réseaux qui exigent un OTP (authentifié)
+  pays: '/countries/'             // public
 };
 
 // Statuts d'échec définitifs connus ou plausibles. Tout ce qui n'est ni
@@ -33,7 +39,8 @@ const CHEMINS = {
 const STATUTS_ECHEC = new Set(['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'DECLINED', 'ERROR']);
 
 function configSaspay() {
-  const cle = (process.env.SASPAY_SECRET_KEY || '').trim();
+  // SASPAY_SECRET_KEY (nom choisi ici) ou SASPAY_API_KEY (nom du guide officiel de SasPay).
+  const cle = (process.env.SASPAY_SECRET_KEY || process.env.SASPAY_API_KEY || '').trim();
   if (!cle) return null;
   const base = (process.env.SASPAY_API_BASE || BASE_DEFAUT).replace(/\/+$/, '');
   return { cle, base, test: cle.startsWith('sk_test_') };
@@ -66,9 +73,22 @@ function normaliserStatut(brut) {
 
 // Message lisible tiré d'une réponse d'erreur de SasPay, sans jamais y glisser
 // la clé ni l'en-tête d'autorisation (on ne lit que le corps de la réponse).
+// Formes d'erreur de SasPay (guide officiel) :
+//   métier     {"success":false,"error":{"message":"...","code":"insufficient_balance"},"code":422}
+//   validation {"champ":["message"]}, une entrée par champ
 function messageErreur(corps, statut) {
-  const brut = corps && (corps.message || (corps.error && (corps.error.message || corps.error)) || (corps.detail && (corps.detail.message || corps.detail)) || corps.data && corps.data.message);
-  const texte = typeof brut === 'string' ? brut : '';
+  let texte = '';
+  if (corps && typeof corps === 'object') {
+    const err = corps.error;
+    const brut = corps.message || (err && (err.message || (typeof err === 'string' ? err : ''))) || (corps.detail && (corps.detail.message || corps.detail)) || (corps.data && corps.data.message);
+    if (typeof brut === 'string') texte = brut;
+    if (texte && err && typeof err.code === 'string') texte += ' (' + err.code + ')';
+    if (!texte) {
+      // Erreur de validation : { champ: ["message", ...] }
+      const champs = Object.keys(corps).filter(k => Array.isArray(corps[k]) && corps[k].length && typeof corps[k][0] === 'string');
+      if (champs.length) texte = champs.slice(0, 4).map(k => k + ' : ' + corps[k][0]).join(' ; ');
+    }
+  }
   return (texte || 'SasPay a refusé la demande (HTTP ' + statut + ').').replace(/\s+/g, ' ').slice(0, 240);
 }
 
@@ -109,7 +129,7 @@ function formaterMontant(entier) {
 // Crée un paiement direct. `idempotence` : identifiant UNIQUE de cette
 // tentative (notre id de paiement) : un nouvel essai réseau avec le même
 // identifiant ne débite jamais le client deux fois.
-async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, description, client, idempotence }) {
+async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, description, client, idempotence, metadata }) {
   const rep = await appeler(cfg, 'POST', CHEMINS.softpay, {
     amount: formaterMontant(montant),
     currency: devise || 'XOF',
@@ -121,7 +141,10 @@ async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, descri
       first_name: client.prenom,
       last_name: client.nom,
       phone: client.telephone
-    }
+    },
+    // Renvoyé tel quel dans les confirmations (webhooks) : sert à retrouver
+    // NOTRE paiement sans dépendre d'autre chose.
+    ...(metadata ? { metadata } : {})
   }, idempotence ? { 'Idempotency-Key': idempotence } : null);
   if (!rep.ok) return rep;
   const d = rep.data;
@@ -150,8 +173,21 @@ async function verifierPaiement(cfg, id) {
     // Montant brut s'il est renvoyé (sinon null) ; net_amount peut être
     // inférieur (frais), on ne le compare donc jamais au prix.
     montant: d.amount != null && !isNaN(parseFloat(d.amount)) ? parseFloat(d.amount) : null,
-    montantNet: d.net_amount != null && !isNaN(parseFloat(d.net_amount)) ? parseFloat(d.net_amount) : null
+    montantNet: d.net_amount != null && !isNaN(parseFloat(d.net_amount)) ? parseFloat(d.net_amount) : null,
+    // « charged » = ce que le payeur a réellement déboursé (frais compris
+    // en mode ADD_ON) ; net_amount = ce qui revient au marchand. La
+    // comptabilité se fait sur ces deux-là, jamais sur « amount » seul.
+    montantDebite: d.charged != null && !isNaN(parseFloat(d.charged)) ? parseFloat(d.charged) : null
   };
+}
+
+// Lecture seule des réseaux et des frais du compte (authentifié), et des pays
+// (public). Renvoie les données brutes de SasPay, bornées en taille : leur
+// forme exacte n'est pas garantie, on les affiche telles quelles.
+async function lireTarifs(cfg) {
+  const rep = await appeler(cfg, 'GET', CHEMINS.tarifs);
+  if (!rep.ok) return rep;
+  return { ok: true, data: rep.data };
 }
 
 export {
@@ -160,6 +196,7 @@ export {
   productionAutorisee,
   creerPaiementSoftpay,
   verifierPaiement,
+  lireTarifs,
   normaliserStatut,
   normaliserTelephone,
   formaterMontant,
