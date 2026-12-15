@@ -61,12 +61,14 @@ async function chargerTableauDeBord() {
   // finales juste après, plus grave encore (perte possible pour un
   // créateur) : jamais avant les assets sources, purge la moins risquée
   // d'abord.
-  zone.innerHTML = carteSoldeApiAdmin() + carteErreursAdmin() + nettoyageStockageHTML + nettoyageRendusHTML + cartePassesAdmin()
+  zone.innerHTML = carteSoldeApiAdmin() + carteErreursAdmin() + (typeof carteSaspayHTML === 'function' ? carteSaspayHTML() : '') + nettoyageStockageHTML + nettoyageRendusHTML + cartePassesAdmin()
     + '<div id="adminEssaiRecit">' + carteEssaiRecitAdmin() + '</div>'
     + carteImagesConsommeesAdmin() + carteMontagesAdmin()
     + carteCreerAbonne() + carteExpirationsAdmin()
     + carteInactifsAdmin() + abonnesHTML + modesHTML;
   demarrerPollNonAbonnesAdmin();
+  // Mode (test / production) de la carte SasPay : sans jamais retarder le reste.
+  if (typeof chargerEtatPaiement === 'function') chargerEtatPaiement();
 
   // Le fondateur vient de voir le détail des échecs (la carte ci-dessus,
   // en tête) : le badge n'a plus lieu d'être tant qu'aucun NOUVEL échec

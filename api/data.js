@@ -13,6 +13,8 @@
 //  resource=generations | series | profil | admin-stats | montages-video
 // ═══════════════════════════════════════════════════════════
 
+import { configSaspay } from './_lib/saspay.js';
+import { creerPaiement, verifierEtActiver } from './_lib/paiements.js';
 import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, codeAccesRefuse } from './_lib/acces.js';
 
 function config() {
@@ -666,6 +668,28 @@ async function handleAdminStats(req, res, cfg, body) {
   if (body?.action === 'stockage-montages-purger') return await nettoyageStockagePurger(res, cfg);
   if (body?.action === 'stockage-rendus-etat') return await nettoyageRendusEtat(res, cfg);
   if (body?.action === 'stockage-rendus-purger') return await nettoyageRendusPurger(res, cfg);
+
+  // Paiement en ligne SasPay, TEST FONDATEUR (carte « Paiement SasPay » du
+  // Tableau de bord, js/admin-paiement.js). Réservé à l'admin comme tout
+  // handleAdminStats : rien n'est encore ouvert aux créateurs. Dans cette
+  // fonction-ci et non dans un nouveau fichier : Vercel Hobby plafonne à 12.
+  // La clé SasPay (SASPAY_SECRET_KEY) ne quitte jamais le serveur.
+  if (body?.action === 'paiement-etat') {
+    const sp = configSaspay();
+    return res.status(200).json({ ok: true, configure: !!sp, mode: sp ? (sp.test ? 'test' : 'live') : null });
+  }
+  if (body?.action === 'paiement-creer' || body?.action === 'paiement-statut') {
+    const sp = configSaspay();
+    if (!sp) return res.status(200).json({ ok: false, erreur: 'saspay_non_configure' });
+    try {
+      const rep = body.action === 'paiement-creer'
+        ? await creerPaiement(cfg, sp, body)
+        : await verifierEtActiver(cfg, sp, body.id);
+      return res.status(200).json(rep);
+    } catch (e) {
+      return res.status(200).json({ ok: false, erreur: 'indisponible' });
+    }
+  }
 
   // Bascule actif/inactif d'un code depuis le tableau de bord (interrupteur
   // par ligne, voir toggleActifAbonneAdmin, js/admin.js). Jamais pour le

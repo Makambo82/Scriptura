@@ -1,0 +1,148 @@
+// ═══════════════════════════════════════════════════════════════════════
+//  SASPAY : client de l'API de paiement (https://docs.saspay.me)
+//
+//  SasPay se présente comme un service d'intégration technique pour encaisser
+//  en mobile money et par carte (Afrique de l'Ouest et du Centre). Ici : le
+//  paiement direct « softpay » (la demande arrive sur le téléphone du client)
+//  et la vérification du statut. La clé secrète vient UNIQUEMENT de la
+//  variable d'environnement SASPAY_SECRET_KEY (Vercel) : jamais dans le code,
+//  jamais dans une réponse, jamais dans un journal.
+//
+//  sk_test_... = mode test (aucun argent réel), sk_live_... = production.
+//
+//  ÉCART À SURVEILLER : les chemins ci-dessous viennent de la documentation
+//  publique et de la page « Démarrage rapide » (base https://api.saspay.me/api/v1,
+//  POST /payments/softpay/, GET /payments/{id}/verify/). La référence officielle
+//  (docs.saspay.me/api-reference/openapi.json) fait foi : si un chemin change,
+//  il n'y a qu'ICI à corriger (CHEMINS), tout le reste passe par ce fichier.
+//
+//  Toutes les réponses de SasPay sont enveloppées : { success, data, code }.
+// ═══════════════════════════════════════════════════════════════════════
+
+const BASE_DEFAUT = 'https://api.saspay.me/api/v1';
+const DELAI_MS = 15000;
+
+const CHEMINS = {
+  softpay: '/payments/softpay/',
+  verifier: (id) => '/payments/' + encodeURIComponent(id) + '/verify/'
+};
+
+// Statuts d'échec définitifs connus ou plausibles. Tout ce qui n'est ni
+// SUCCESS ni dans cette liste reste « en attente » : on ne conclut à un échec
+// que sur un statut qu'on reconnaît, et on n'ACTIVE que sur SUCCESS.
+const STATUTS_ECHEC = new Set(['FAILED', 'CANCELLED', 'CANCELED', 'EXPIRED', 'REJECTED', 'DECLINED', 'ERROR']);
+
+function configSaspay() {
+  const cle = (process.env.SASPAY_SECRET_KEY || '').trim();
+  if (!cle) return null;
+  const base = (process.env.SASPAY_API_BASE || BASE_DEFAUT).replace(/\/+$/, '');
+  return { cle, base, test: cle.startsWith('sk_test_') };
+}
+
+// « pending » | « reussi » | « echoue », à partir du statut brut de SasPay.
+function normaliserStatut(brut) {
+  const s = String(brut || '').trim().toUpperCase();
+  if (s === 'SUCCESS') return 'reussi';
+  if (STATUTS_ECHEC.has(s)) return 'echoue';
+  return 'pending';
+}
+
+// Message lisible tiré d'une réponse d'erreur de SasPay, sans jamais y glisser
+// la clé ni l'en-tête d'autorisation (on ne lit que le corps de la réponse).
+function messageErreur(corps, statut) {
+  const brut = corps && (corps.message || (corps.error && (corps.error.message || corps.error)) || (corps.detail && (corps.detail.message || corps.detail)) || corps.data && corps.data.message);
+  const texte = typeof brut === 'string' ? brut : '';
+  return (texte || 'SasPay a refusé la demande (HTTP ' + statut + ').').replace(/\s+/g, ' ').slice(0, 240);
+}
+
+async function appeler(cfg, methode, chemin, corps, enTetesExtra) {
+  const ctrl = new AbortController();
+  const minuteur = setTimeout(() => ctrl.abort(), DELAI_MS);
+  try {
+    const r = await fetch(cfg.base + chemin, {
+      method: methode,
+      headers: { Authorization: 'Bearer ' + cfg.cle, 'Content-Type': 'application/json', ...(enTetesExtra || {}) },
+      body: corps ? JSON.stringify(corps) : undefined,
+      signal: ctrl.signal
+    });
+    let json = null;
+    try { json = await r.json(); } catch (e) { /* corps illisible */ }
+    if (!r.ok) return { ok: false, statutHttp: r.status, erreur: messageErreur(json, r.status) };
+    // L'enveloppe peut dire « success: false » même avec un HTTP 2xx.
+    if (json && json.success === false) return { ok: false, statutHttp: r.status, erreur: messageErreur(json, r.status) };
+    return { ok: true, statutHttp: r.status, data: (json && json.data) || {} };
+  } catch (e) {
+    return { ok: false, statutHttp: 0, erreur: e && e.name === 'AbortError' ? 'SasPay ne répond pas (délai dépassé).' : 'SasPay est injoignable.' };
+  } finally {
+    clearTimeout(minuteur);
+  }
+}
+
+// Numéro au format international strict : +, 8 à 15 chiffres (« +22997505050 »).
+function normaliserTelephone(brut) {
+  const s = String(brut || '').replace(/[\s.\-()]/g, '');
+  return /^\+\d{8,15}$/.test(s) ? s : null;
+}
+
+// Montant en texte à deux décimales, comme dans la documentation ("2500.00").
+function formaterMontant(entier) {
+  return Number(entier).toFixed(2);
+}
+
+// Crée un paiement direct. `idempotence` : identifiant UNIQUE de cette
+// tentative (notre id de paiement) : un nouvel essai réseau avec le même
+// identifiant ne débite jamais le client deux fois.
+async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, description, client, idempotence }) {
+  const rep = await appeler(cfg, 'POST', CHEMINS.softpay, {
+    amount: formaterMontant(montant),
+    currency: devise || 'XOF',
+    country: pays,
+    network: reseau,
+    description: String(description || '').slice(0, 120),
+    customer: {
+      email: client.email,
+      first_name: client.prenom,
+      last_name: client.nom,
+      phone: client.telephone
+    }
+  }, idempotence ? { 'Idempotency-Key': idempotence } : null);
+  if (!rep.ok) return rep;
+  const d = rep.data;
+  if (!d.id) return { ok: false, statutHttp: rep.statutHttp, erreur: 'Réponse de SasPay sans identifiant de paiement.' };
+  return {
+    ok: true,
+    id: String(d.id),
+    statut: normaliserStatut(d.status),
+    // Vide = demande envoyée sur le téléphone ; rempli = le client doit ouvrir
+    // ce lien (Wave, Orange Money, Djamo, carte...).
+    lien: typeof d.checkout_url === 'string' && d.checkout_url ? d.checkout_url : null,
+    instructions: typeof d.instructions === 'string' ? d.instructions.slice(0, 300) : ''
+  };
+}
+
+// Statut RÉEL d'un paiement, relu chez SasPay (jamais déduit d'un délai).
+async function verifierPaiement(cfg, id) {
+  const rep = await appeler(cfg, 'GET', CHEMINS.verifier(id));
+  if (!rep.ok) return rep;
+  const d = rep.data;
+  return {
+    ok: true,
+    statut: normaliserStatut(d.status),
+    statutBrut: String(d.status || ''),
+    devise: d.currency ? String(d.currency) : null,
+    // Montant brut s'il est renvoyé (sinon null) ; net_amount peut être
+    // inférieur (frais), on ne le compare donc jamais au prix.
+    montant: d.amount != null && !isNaN(parseFloat(d.amount)) ? parseFloat(d.amount) : null,
+    montantNet: d.net_amount != null && !isNaN(parseFloat(d.net_amount)) ? parseFloat(d.net_amount) : null
+  };
+}
+
+export {
+  configSaspay,
+  creerPaiementSoftpay,
+  verifierPaiement,
+  normaliserStatut,
+  normaliserTelephone,
+  formaterMontant,
+  CHEMINS
+};
