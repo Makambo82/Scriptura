@@ -13,7 +13,7 @@
 //  resource=generations | series | profil | admin-stats | montages-video
 // ═══════════════════════════════════════════════════════════
 
-import { configSaspay } from './_lib/saspay.js';
+import { configSaspay, configSaspayUtilisable, productionAutorisee } from './_lib/saspay.js';
 import { creerPaiement, verifierEtActiver } from './_lib/paiements.js';
 import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, codeAccesRefuse } from './_lib/acces.js';
 
@@ -676,11 +676,13 @@ async function handleAdminStats(req, res, cfg, body) {
   // La clé SasPay (SASPAY_SECRET_KEY) ne quitte jamais le serveur.
   if (body?.action === 'paiement-etat') {
     const sp = configSaspay();
-    return res.status(200).json({ ok: true, configure: !!sp, mode: sp ? (sp.test ? 'test' : 'live') : null });
+    const mode = !sp ? null : (sp.test ? 'test' : (productionAutorisee() ? 'live' : 'live_verrouille'));
+    return res.status(200).json({ ok: true, configure: !!sp, mode });
   }
   if (body?.action === 'paiement-creer' || body?.action === 'paiement-statut') {
-    const sp = configSaspay();
-    if (!sp) return res.status(200).json({ ok: false, erreur: 'saspay_non_configure' });
+    const utilisable = configSaspayUtilisable();
+    if (utilisable.erreur) return res.status(200).json({ ok: false, erreur: utilisable.erreur });
+    const sp = utilisable.cfg;
     try {
       const rep = body.action === 'paiement-creer'
         ? await creerPaiement(cfg, sp, body)

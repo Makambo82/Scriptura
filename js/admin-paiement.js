@@ -33,6 +33,7 @@ const _PAIEMENT_ERREURS = {
   code_introuvable: 'Ce code existant est introuvable.',
   code_jeton_non_renouvelable: 'Un code jeton ne se renouvelle pas : choisis un pack de jetons.',
   saspay_non_configure: 'La clé SasPay n\'est pas configurée (variable SASPAY_SECRET_KEY dans Vercel).',
+  production_verrouillee: 'La clé SasPay en place n\'est pas une clé de test (sk_test_...). Par sécurité, la production est verrouillée : remplace-la par ta clé de test dans Vercel, puis redéploie.',
   enregistrement_impossible: 'Impossible d\'enregistrer le paiement : la table « paiements » existe-t-elle dans Supabase ?',
   indisponible: 'Service indisponible, réessaie.'
 };
@@ -51,10 +52,14 @@ function carteSaspayHTML() {
     ? '<span class="ds-tag" style="margin-left:8px">non configuré</span>'
     : (e.mode === 'test'
       ? '<span class="ds-tag-ok" style="margin-left:8px">mode test</span>'
-      : '<span class="ds-tag" style="margin-left:8px;color:var(--gold)">production</span>'));
+      : (e.mode === 'live_verrouille'
+        ? '<span class="ds-tag" style="margin-left:8px;color:var(--gold)">production verrouillée</span>'
+        : '<span class="ds-tag" style="margin-left:8px;color:var(--gold)">production, argent réel</span>')));
   const aide = e && !e.configure
     ? '<p class="gen-note" style="margin-top:10px">Ajoute la clé de test SasPay dans Vercel (Settings, Environment Variables, <strong>SASPAY_SECRET_KEY</strong>), puis redéploie.</p>'
-    : '';
+    : (e && e.mode === 'live_verrouille'
+      ? '<p class="gen-note" style="margin-top:10px">La clé en place n\'est pas une clé de test (elle ne commence pas par <strong>sk_test_</strong>). Aucun paiement ne part tant que ce n\'est pas corrigé : remplace-la par ta clé de test dans Vercel, puis redéploie.</p>'
+      : '');
   return `<div class="score-card" id="carteSaspay">
     <div class="score-title">Paiement <span style="text-transform:none">SasPay</span>${badge}</div>
     <p class="gen-note" style="margin-top:6px">Banc d'essai fondateur : rien n'est visible des créateurs. Le prix est fixé côté serveur.</p>

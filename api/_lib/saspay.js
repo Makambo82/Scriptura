@@ -39,6 +39,23 @@ function configSaspay() {
   return { cle, base, test: cle.startsWith('sk_test_') };
 }
 
+// PRODUCTION VERROUILLÉE PAR DÉFAUT : une clé qui n'est pas sk_test_ (donc
+// sk_live_, de l'argent RÉEL) n'est utilisée que si SASPAY_AUTORISER_PRODUCTION
+// vaut 1 dans Vercel. Sans ce second geste volontaire, une clé de production
+// collée par erreur à la place de la clé de test ne peut débiter personne.
+function productionAutorisee() {
+  return (process.env.SASPAY_AUTORISER_PRODUCTION || '').trim() === '1';
+}
+
+// { cfg } si on peut appeler SasPay, sinon { erreur } :
+// saspay_non_configure | production_verrouillee.
+function configSaspayUtilisable() {
+  const cfg = configSaspay();
+  if (!cfg) return { erreur: 'saspay_non_configure' };
+  if (!cfg.test && !productionAutorisee()) return { erreur: 'production_verrouillee' };
+  return { cfg };
+}
+
 // « pending » | « reussi » | « echoue », à partir du statut brut de SasPay.
 function normaliserStatut(brut) {
   const s = String(brut || '').trim().toUpperCase();
@@ -139,6 +156,8 @@ async function verifierPaiement(cfg, id) {
 
 export {
   configSaspay,
+  configSaspayUtilisable,
+  productionAutorisee,
   creerPaiementSoftpay,
   verifierPaiement,
   normaliserStatut,
