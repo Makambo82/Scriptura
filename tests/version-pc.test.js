@@ -1,6 +1,7 @@
 // Version ORDINATEUR (css/pc.css + js/pc.js, 1100 px et plus) : un vrai poste
-// de travail et pas la colonne du téléphone centrée. Et surtout : SOUS 1100 px
-// le mobile ne change pas d'un pixel.
+// de travail et pas la colonne du téléphone centrée. De 700 à 1099 px (téléphone
+// en paysage, tablette) : même structure, menu réduit aux icônes. Et surtout :
+// SOUS 700 px (téléphone à la verticale) le mobile ne change pas d'un pixel.
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { demarrerServeur } = require('./helpers/serveur');
@@ -123,11 +124,11 @@ test('ordinateur : écrans de travail plus larges que le téléphone, jamais de 
   } finally { await navigateur.close(); await arreter(); }
 });
 
-test('TÉLÉPHONE 390 et 1099 : rien de la version PC ne s\'applique (menu à ouvrir, burger, bouton « + », accueil en colonne, étape « Commence »)', async () => {
+test('TÉLÉPHONE à la verticale (390 et 699 px) : rien de la version PC ne s\'applique (menu à ouvrir, burger, bouton « + », accueil en colonne, étape « Commence »)', async () => {
   const { baseUrl, arreter } = await demarrerServeur();
   const navigateur = await lancerNavigateur();
   try {
-    for (const [l, h] of [[390, 844], [768, 1024], [1099, 800]]) {
+    for (const [l, h] of [[360, 780], [390, 844], [430, 932], [699, 900]]) {
       const { page, erreurs } = await ouvrir(navigateur, baseUrl, l, h);
       const e = await etat(page);
       assert.ok(e.sidebarGauche < 0, `${l}px : le menu est replié hors de l'écran (${e.sidebarGauche})`);
@@ -313,6 +314,104 @@ test('ordinateur : série (épisodes par deux), diagnostic (tableau de bord), ca
       assert.equal(sl.length, 4);
       assert.equal(new Set(sl.map(e => e.g)).size, pc ? 2 : 1, `carrousel ${l}px`);
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, true, 'aucun débordement horizontal');
+      assert.deepEqual(erreurs, []);
+      await page.close();
+    }
+  } finally { await navigateur.close(); await arreter(); }
+});
+
+test('MODE INTERMÉDIAIRE (téléphone en paysage 844x390, tablette 768x1024, 1099x800) : menu permanent réduit aux icônes, titre en haut, modes visibles, rien qui déborde', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    for (const [l, h] of [[700, 900], [844, 390], [932, 430], [768, 1024], [1099, 800]]) {
+      const { page, erreurs } = await ouvrir(navigateur, baseUrl, l, h);
+      const e = await etat(page);
+      assert.equal(e.sidebarGauche, 0, `${l}px : le menu est affiché en permanence`);
+      assert.equal(e.sidebarLargeur, 72, `${l}px : réduit à une colonne d'icônes`);
+      assert.equal(e.navGauche, 72, `${l}px : la barre du haut est décalée`);
+      assert.equal(e.paddingCorps, '72px', `${l}px : le contenu est décalé`);
+      assert.equal(e.burger, 'none', `${l}px : plus de bouton menu`);
+      assert.equal(e.plus, 'none', `${l}px : plus de bouton « + »`);
+      assert.equal(e.railModes, 'flex');
+      assert.equal(e.titrePC, 'block');
+      assert.equal(e.cta, 'none', `${l}px : plus d'étape « Commence »`);
+      assert.equal(e.modesAffiches, 'grid', `${l}px : tous les modes visibles tout de suite`);
+      assert.equal(e.carteModes, 7);
+      assert.ok(e.debordement <= 0, `${l}px : pas de défilement horizontal (${e.debordement})`);
+      // Icônes seules : aucun libellé visible, mais un nom (infobulle + lecteur d'écran).
+      const icones = await page.evaluate(() => [...document.querySelectorAll('.rail-item')].map(b => ({
+        libelleVisible: [...b.querySelectorAll(':scope > span')].some(x => getComputedStyle(x).display !== 'none'),
+        largeur: Math.round(b.getBoundingClientRect().width),
+        titre: b.getAttribute('title'), nom: b.getAttribute('aria-label'),
+        haut: Math.round(b.getBoundingClientRect().height)
+      })));
+      assert.equal(icones.length, 11);
+      for (const i of icones) {
+        assert.equal(i.libelleVisible, false, `${l}px : pas de libellé dans le menu réduit`);
+        assert.ok(i.largeur <= 60 && i.largeur >= 40, `${l}px : icône ${i.largeur} px de large`);
+        assert.ok(i.haut >= 34, `${l}px : cible tactile ${i.haut} px`);
+        assert.ok(i.titre && i.nom, `${l}px : une icône sans nom`);
+      }
+      assert.deepEqual(icones.map(i => i.nom).slice(0, 3), ['Accueil', 'Analyser mon compte', 'Analyser une vidéo']);
+      // Les icônes restent atteignables, même sur un écran bas : le menu défile.
+      const defile = await page.evaluate(() => { const s = document.getElementById('sidebar'); return getComputedStyle(s).overflowY; });
+      assert.equal(defile, 'auto');
+      // Un clic sur une icône ouvre l'écran, le titre et l'icône active suivent.
+      await page.click('.rail-item[data-rail="script"]');
+      await page.waitForTimeout(600);
+      const apres = await page.evaluate(() => ({
+        titre: document.getElementById('pcTitre').textContent,
+        actif: (document.querySelector('.rail-item.actif') || {}).dataset ? document.querySelector('.rail-item.actif').dataset.rail : null,
+        flow: document.getElementById('flow').style.display
+      }));
+      assert.equal(apres.titre, 'Script');
+      assert.equal(apres.actif, 'script');
+      assert.notEqual(apres.flow, 'none');
+      assert.ok((await etat(page)).debordement <= 0, `${l}px : pas de débordement sur l'écran Script`);
+      assert.deepEqual(erreurs, [], l + ' px');
+      await page.close();
+    }
+    // À 1100 px on retrouve le menu complet.
+    const { page } = await ouvrir(navigateur, baseUrl, 1100, 800);
+    assert.equal((await etat(page)).sidebarLargeur, 268);
+    await page.close();
+  } finally { await navigateur.close(); await arreter(); }
+});
+
+test('redimensionnement en direct : téléphone vertical, paysage, ordinateur, et retour, sans erreur', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    const { page, erreurs } = await ouvrir(navigateur, baseUrl, 390, 844);
+    let e = await etat(page);
+    assert.ok(e.sidebarGauche < 0 && e.paddingCorps === '0px' && e.modesAffiches === 'none');
+    await page.setViewportSize({ width: 844, height: 390 }); await page.waitForTimeout(700);   // on couche le téléphone
+    e = await etat(page);
+    assert.equal(e.sidebarLargeur, 72); assert.equal(e.paddingCorps, '72px'); assert.equal(e.modesAffiches, 'grid');
+    assert.equal(await page.evaluate(() => document.getElementById('pcTitre').textContent), 'Accueil');
+    await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(700);
+    assert.equal((await etat(page)).sidebarLargeur, 268);
+    await page.setViewportSize({ width: 390, height: 844 }); await page.waitForTimeout(700);   // on le redresse
+    e = await etat(page);
+    assert.ok(e.sidebarGauche < 0 && e.paddingCorps === '0px' && e.modesAffiches === 'none' && e.debordement <= 0);
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); await arreter(); }
+});
+
+test('mode intermédiaire : résultats en colonnes dès 900 px, une seule colonne en dessous', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    for (const [l, h, colonnes] of [[1000, 800, 2], [844, 390, 1]]) {
+      const { page, erreurs } = await ouvrir(navigateur, baseUrl, l, h);
+      await afficherResultats(page);
+      const c = await rectsCartes(page, '#outputList');
+      const strategie = c.find(x => x.titre.startsWith('La stratégie')), hooks = c.find(x => x.titre.startsWith('5 Hooks'));
+      assert.ok(strategie && hooks);
+      if (colonnes === 2) assert.ok(hooks.gauche > strategie.gauche + 150 && Math.abs(hooks.haut - strategie.haut) < 5, `${l}px : deux colonnes`);
+      else assert.ok(Math.abs(hooks.gauche - strategie.gauche) < 5 && hooks.haut > strategie.haut, `${l}px : une colonne`);
+      assert.ok((await etat(page)).debordement <= 0, `${l}px : pas de débordement`);
       assert.deepEqual(erreurs, []);
       await page.close();
     }

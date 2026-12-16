@@ -1,14 +1,16 @@
 // ═══════════════════════════════════════════════════════════════════════
-//  VERSION ORDINATEUR (voir css/pc.css) : ce que le CSS ne peut pas faire.
+//  VERSION ORDINATEUR ET MODE INTERMÉDIAIRE (voir css/pc.css, dès 700 px) : ce que le CSS ne peut pas faire.
 //   1. le menu latéral surligne l'écran ouvert et la barre du haut en
 //      affiche le titre ;
 //   2. à l'accueil, les modes sont toujours visibles (plus d'étape
 //      « Commence ») : on rejoue ici ce que revelerModes() fait en plus de
 //      l'affichage (badge « Commence ici » et invitation à analyser le compte).
-//  Sous 1100 px rien de tout cela ne tourne : le mobile ne change pas.
+//   3. dans le menu réduit aux icônes (700 à 1099 px), chaque icône reçoit une
+//      infobulle et un nom pour les lecteurs d'écran.
+//  Sous 700 px rien de tout cela ne tourne : le mobile ne change pas.
 // ═══════════════════════════════════════════════════════════════════════
 (function () {
-  const mq = window.matchMedia('(min-width:1100px)');
+  const mq = window.matchMedia('(min-width:700px)');
 
   // Écran ouvert (id de <section> ou « homePage ») → entrée du menu + titre.
   const ECRANS = {
@@ -66,7 +68,19 @@
     if (typeof ajusterTitresModes === 'function') ajusterTitresModes();
   }
 
+  // Menu réduit aux icônes : le nom (infobulle + lecteur d'écran) vient du libellé.
+  function nommerIcones() {
+    document.querySelectorAll('.rail-item, .sidebar-item').forEach(b => {
+      if (b.getAttribute('aria-label')) return;
+      const nom = (b.textContent || '').replace(/\s+/g, ' ').replace(/^[✦★\s]+/, '').trim();
+      if (!nom) return;
+      b.setAttribute('aria-label', nom);
+      if (!b.getAttribute('title')) b.setAttribute('title', nom);
+    });
+  }
+
   function demarrer() {
+    nommerIcones();
     majMenuPC();
     majAccueilPC();
     // Les écrans changent de plusieurs façons (ouvreurs différents) : on suit

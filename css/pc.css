@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════════════════
-   VERSION ORDINATEUR (écrans de 1100 px et plus)
+   VERSION ORDINATEUR (700 px et plus ; menu complet dès 1100 px)
 
    Avant, l'ordinateur recevait la mise en page du téléphone, simplement
    centrée : une colonne étroite au milieu d'un grand écran vide, un menu à
@@ -12,16 +12,18 @@
        visibles tout de suite (plus d'étape « Commence » à cliquer) ;
      - écrans plus larges, cartes en grille, survols et focus clavier.
 
-   TOUT est dans la requête de médias ci-dessous : sous 1100 px (téléphone,
-   tablette, fenêtre étroite) RIEN de ce fichier ne s'applique, le mobile est
-   strictement inchangé. Chargé après css/style.css pour primer à
+   MODE INTERMÉDIAIRE (700 à 1099 px : téléphone en paysage, tablette, petite
+   fenêtre) : même structure, mais le menu est réduit aux icônes (72 px) pour
+   laisser la place au contenu. Dès 1100 px le menu est complet.
+   Sous 700 px (téléphone à la verticale) RIEN de ce fichier ne s'applique : le
+   mobile est strictement inchangé. Chargé après css/style.css pour primer à
    spécificité égale.
    ═══════════════════════════════════════════════════════════════════════ */
 
 /* Éléments propres à l'ordinateur : invisibles partout ailleurs. */
 .sidebar-modes,.pc-titre{display:none}
 
-@media (min-width:1100px){
+@media (min-width:700px){
   :root{--rail:268px}
 
   /* ── Cadre : le menu occupe la gauche, tout le reste se décale ── */
@@ -84,7 +86,7 @@
 
   /* ── Accueil : deux colonnes ── */
   .hero{
-    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,610px);
+    display:grid;grid-template-columns:minmax(0,1fr);
     column-gap:56px;align-content:center;justify-items:start;text-align:left;
     min-height:calc(100vh - 56px);
     padding:72px max(40px,calc((100% - 1240px) / 2)) 56px;
@@ -99,13 +101,19 @@
   #accueilPremium{margin-left:0 !important}
   .hero-modes-hint{text-align:left;max-width:520px;margin:6px 0 0}
   #heroModes{
-    grid-column:2;grid-row:1 / span 9;align-self:center;
+    grid-column:1;grid-row:auto;margin-top:18px;
     display:grid !important;grid-template-columns:1fr 1fr;gap:14px;max-width:none;width:100%;
   }
   .hero-mode-btn{min-height:104px}
 }
 
-@media (min-width:1100px){
+/* Accueil en deux colonnes : à partir de 1280 px (menu déduit, il reste 1010 px). */
+@media (min-width:1280px){
+  .hero{grid-template-columns:minmax(0,1fr) minmax(0,610px)}
+  #heroModes{grid-column:2;grid-row:1 / span 9;margin-top:0;align-self:center}
+}
+
+@media (min-width:700px){
   /* ── Écrans de travail : plus larges qu'un téléphone, jamais étirés ──
      Les largeurs d'origine (560 à 780 px) sont posées en ligne dans le HTML,
      d'où le !important. Les écrans déjà pensés pour le large (montage, 1040
@@ -161,12 +169,11 @@
   }
 }
 
-/* Fenêtre « petit ordinateur » (1100 à 1279 px) : une fois le menu déduit il ne
+/* Fenêtre « petit ordinateur » et tablette (700 à 1279 px) : une fois le menu déduit il ne
    reste que 830 à 1010 px, trop peu pour deux colonnes. Le message d'abord, les
    modes juste dessous, toujours visibles. */
-@media (min-width:1100px) and (max-width:1279px){
-  .hero{grid-template-columns:minmax(0,1fr);padding-top:92px}
-  #heroModes{grid-column:1;grid-row:auto;margin-top:18px}
+@media (min-width:700px) and (max-width:1279px){
+  .hero{padding-top:92px}
   .hero h1{max-width:none}
   .hero-sub{max-width:620px}
 }
@@ -184,7 +191,7 @@
    récit, storyboard) garde toute la largeur, il se lit en continu. Les cartes
    restent des accordéons : une carte ouverte n'étire pas sa voisine
    (align-items:start). Sous 1100 px : la pile d'origine. */
-@media (min-width:1100px){
+@media (min-width:900px){
   /* La zone de travail s'élargit quand un résultat est affiché. */
   #flow:has(#results[style*="block"]),
   #storyFlow:has(#storyResults[style*="block"]),
@@ -203,7 +210,7 @@
 }
 
 /* ═══ Série, diagnostic et carrousel : résultats en colonnes (ordinateur) ═══ */
-@media (min-width:1100px){
+@media (min-width:900px){
   /* La zone de travail s'élargit quand un résultat est affiché. */
   #serieFlow:has(#serieDetail[style*="block"]),
   #diagSommaireFlow:has(#diagSommaireResults[style*="block"]),
@@ -238,4 +245,43 @@
   /* ── Carrousel : les slides par deux ── */
   .car-slides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 22px;align-items:start}
   .car-slides > *{margin:0}
+}
+
+/* ═══ MODE INTERMÉDIAIRE : 700 à 1099 px ═══
+   Téléphone en paysage, tablette, fenêtre étroite. Le menu reste permanent mais
+   se réduit à une colonne d'icônes de 72 px (le nom s'affiche au survol et se lit
+   par les lecteurs d'écran) : sur un écran de 390 px de haut, un menu complet
+   mangerait le tiers de la largeur. Les icônes défilent si l'écran est bas. */
+@media (min-width:700px) and (max-width:1099px){
+  :root{--rail:72px}
+  nav{padding:10px 20px}
+  .sidebar{padding:14px 8px 12px;align-items:stretch}
+  .sidebar-header{justify-content:center;margin-bottom:14px;padding:0}
+  .sidebar-logo{font-size:0;justify-content:center}
+  .sidebar-logo .logo-mark{margin:0;height:34px}
+  .sidebar-footer,.rail-titre{display:none}
+  .sidebar-compte{margin-bottom:8px;padding:8px 0;justify-content:center;text-align:center}
+  .sidebar-compte .sc-offre{justify-content:center}
+  .sidebar-compte #sidebarCompteOffre,.sidebar-compte #sidebarCompteLigne2{display:none}
+  .sidebar-modes{gap:3px}
+  .rail-item,.sidebar-item{justify-content:center;gap:0;padding:0;height:44px;font-size:0}
+  .rail-item > span{display:none}
+  .sidebar-item .sidebar-icon{font-size:1rem;margin:0}
+  .sidebar-nav{margin-top:8px;padding-top:8px;border-top:1px solid rgba(255,255,255,.08);gap:3px}
+  .sidebar-logout{padding-top:8px}
+  .pc-titre{font-size:.9rem}
+  .hero{padding-left:24px;padding-right:24px}
+  .social-notif{left:calc(var(--rail) + 12px)}
+}
+/* Écran bas (téléphone en paysage) : tout est resserré pour que l'essentiel du
+   menu tienne sans défiler, et l'accueil ne gaspille pas la hauteur. */
+@media (min-width:700px) and (max-width:1099px) and (max-height:520px){
+  .sidebar{padding-top:8px}
+  .sidebar-header{margin-bottom:8px}
+  .sidebar-logo .logo-mark{height:26px}
+  .rail-item,.sidebar-item{height:36px}
+  .sidebar-modes,.sidebar-nav{gap:2px}
+  .hero{padding-top:76px;padding-bottom:32px;min-height:0}
+  .hero-logo-badge{width:52px;height:52px;margin-bottom:12px}
+  .hero-mode-btn{min-height:84px}
 }
