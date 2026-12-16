@@ -180,7 +180,6 @@ document.addEventListener('DOMContentLoaded', function() {
     '/carrousel': () => chooseMode('carrousel'),
     '/storyboard': () => openStoryboardSeul(),
     '/analyse-virale': () => ouvrirAnalyseVirale(),
-    '/tendances': () => ouvrirTendances(),
     '/montage': () => ouvrirMontageManuelAccueil(),
     '/transcrirevideo': () => ouvrirOutilsTikTok(),
     '/mes-generations': () => openHistory(),

@@ -22,9 +22,6 @@
 // ═══════════════════════════════════════════════════════════
 
 const LIMITES_MOIS = {
-  // tendances : réservé au Pro, 1 analyse/mois, comme Vervox lui-même
-  // limite son propre benchmark de niche (~50 vidéos scannées et
-  // transcrites, bien plus lourd que les autres modes).
   // montageImages : quota du montage vidéo, compté en IMAGES GÉNÉRÉES dans
   // le mois (pas en nombre de montages) - retour propriétaire : une vidéo
   // de 10 images et une de 30 images n'ont pas le même coût, quoter par
@@ -56,12 +53,12 @@ const LIMITES_MOIS = {
   // régénérations par montage. Aucun lien avec montageImages/carrouselImages
   // (budgets déjà existants, non modifiés).
   creator: {
-    creation: 40, audit: 0, diagnosticSommaire: 10, analyseVirale: 6, tendances: 0,
+    creation: 40, audit: 0, diagnosticSommaire: 10, analyseVirale: 6,
     montageImages: 20, carrouselImages: 15,
     montageRendus: 30, montageVoix: 60, montageMusique: 30
   },
   pro: {
-    creation: 70, audit: 5, diagnosticSommaire: 15, analyseVirale: 10, tendances: 1,
+    creation: 70, audit: 5, diagnosticSommaire: 15, analyseVirale: 10,
     montageImages: 60, carrouselImages: 40,
     montageRendus: 100, montageVoix: 150, montageMusique: 80
   }
@@ -387,10 +384,9 @@ async function verifierQuota(droits, mode, code, quantite) {
   if (droits.isAdmin || droits.illimite) return { ok: true };
 
   if (droits.anonyme) {
-    // L'audit détaillé et le mode Tendances n'ont jamais été accessibles
-    // sans code (Pro ou jeton requis pour l'audit, Pro obligatoire pour
-    // Tendances) : un anonyme n'a ni l'un ni l'autre, jamais de repli gratuit.
-    if (mode === 'audit' || mode === 'tendances') return { ok: false, raison: 'acces_requis' };
+    // L'audit détaillé n'a jamais été accessible sans code (Pro ou jeton
+    // requis) : un anonyme n'a ni l'un ni l'autre, jamais de repli gratuit.
+    if (mode === 'audit') return { ok: false, raison: 'acces_requis' };
     return { ok: true }; // creation/diagnosticSommaire/analyseVirale : filet IP géré à part (verifierLimiteAnonyme)
   }
 

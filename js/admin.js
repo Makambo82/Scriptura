@@ -894,7 +894,7 @@ function setAdminPlanFilter(v) {
 const MODE_LABELS_ADMIN = {
   ideas: 'Idées', script: 'Script', story: 'Récit', serie: 'Série',
   audit: 'Diagnostic complet', diagnosticSommaire: 'Diagnostic sommaire',
-  storyboardSeul: 'Storyboard seul', tendances: 'Tendances', analyseVirale: 'Analyse vidéo',
+  storyboardSeul: 'Storyboard seul', analyseVirale: 'Analyse vidéo',
   // Pas un mode de génération, mais une ALERTE qui doit se lire d'un coup
   // d'œil dans la carte des échecs : Supabase absent ou en panne fait
   // accorder un accès Creator à n'importe quel code, sans vérification (voir

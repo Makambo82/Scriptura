@@ -24,7 +24,7 @@
      perçu comme un zoom. -->
 <meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content"/>
 <title>Scriptura, L'OS du créateur TikTok francophone</title>
-<meta name="description" content="Scriptura, l'assistant IA des créateurs TikTok francophones : diagnostic de ton compte, tendances de ta niche, idées, scripts, montage. Gratuit, sans compte."/>
+<meta name="description" content="Scriptura, l'assistant IA des créateurs TikTok francophones : diagnostic de ton compte, idées, scripts, montage. Gratuit, sans compte."/>
 
 <!-- Marque (monogramme S + éclair). Fichiers à la racine ou dans
      assets/brand/, générés depuis une seule source (voir
@@ -97,7 +97,7 @@
 }
 </script>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,400;0,500;0,700;1,400;1,500;1,700&family=Poppins:wght@300;400;500;600;700&family=Russo+One&display=swap" rel="stylesheet"/>
-<link rel="stylesheet" href="css/style.css?v=20261118-25"/>
+<link rel="stylesheet" href="css/style.css?v=20261118-26"/>
 </head>
 <body>
 <script>
@@ -302,14 +302,6 @@
         <span class="mode-desc">Des épisodes qui font revenir ton audience</span>
       </span>
     </button>
-    <button class="hero-mode-btn" onclick="ouvrirTendances()">
-      <span class="mode-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19h16"/><path d="M4 15l5-5 4 3 7-8"/><path d="M15 5h5v5"/></svg></span>
-      <span class="mode-body">
-        <span class="mode-badge mode-badge-pro">Pro</span>
-        <span class="mode-label">Tendances de ma niche</span>
-        <span class="mode-desc">Ce qui cartonne en ce moment, chez les autres créateurs de ton domaine</span>
-      </span>
-    </button>
     <button class="hero-mode-btn" onclick="demarrerModeDepuisAccueil('ideas')">
       <span class="mode-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 18.5h5"/><path d="M10.5 21h3"/><path d="M12 3.5c-3.6 0-6 2.7-5.4 6.1.3 1.7 1.4 2.9 2.4 3.9.6.6.9 1.2 1 2h4c.1-.8.4-1.4 1-2 1-1 2.1-2.2 2.4-3.9C18 6.2 15.6 3.5 12 3.5Z"/></svg></span>
       <span class="mode-body">
@@ -508,7 +500,6 @@
         <li>Tout le plan Creator</li>
         <li>+ Diagnostic TikTok, propulsé par notre IA la plus avancée</li>
         <li>+ Crée-moi une série : des feuilletons qui font revenir ton audience</li>
-        <li>+ Tendances : ce qui cartonne dans ta niche, 1 analyse par mois</li>
         <li>70 générations + 5 diagnostics par mois</li>
         <li>Mobile Money accepté</li>
       </ul>
@@ -533,7 +524,7 @@
     </details>
     <details class="faq-item reveal reveal-d2">
       <summary>Comment fonctionne l'abonnement ?<span class="faq-chev">▾</span></summary>
-      <div class="faq-a">Deux formules mensuelles : Creator à 6 000 FCFA/mois (les 3 modes de création, 40 générations) et Pro à 10 000 FCFA/mois (tout Creator + le diagnostic TikTok, les séries et Tendances). On te remet un code d'accès personnel qui synchronise ton historique sur tous tes appareils. Paiement par Mobile Money, via WhatsApp, code envoyé en quelques minutes.</div>
+      <div class="faq-a">Deux formules mensuelles : Creator à 6 000 FCFA/mois (les 3 modes de création, 40 générations) et Pro à 10 000 FCFA/mois (tout Creator + le diagnostic TikTok et les séries). On te remet un code d'accès personnel qui synchronise ton historique sur tous tes appareils. Paiement par Mobile Money, via WhatsApp, code envoyé en quelques minutes.</div>
     </details>
     <details class="faq-item reveal reveal-d3">
       <summary>C'est quoi les jetons ?<span class="faq-chev">▾</span></summary>
@@ -802,82 +793,6 @@
   </div>
 </section>
 
-<!-- ══ MODULE TENDANCES (benchmark d'une niche TikTok entière) ══ -->
-<section id="tendancesFlow" style="display:none">
-  <div class="ds-wrap">
-    <button class="btn-back" onclick="navBack()">← Retour</button>
-    <div class="ideas-header" id="tendancesIntro">
-      <div class="ideas-eyebrow">Tendances · TikTok</div>
-      <h2 class="ideas-title">Ce qui cartonne<br/><strong>dans ta niche.</strong></h2>
-      <p class="ideas-sub">Indique ta niche : Scriptura scanne les vidéos qui performent le mieux sur TikTok en ce moment sur ce mot-clé, remonte aux créateurs derrière, et en tire un benchmark (vues et engagement médians, top créateurs, registre de langage et patterns de rétention observés sur leurs vidéos).</p>
-    </div>
-
-    <div id="tendancesForm">
-      <div class="ds-scope" role="group" aria-label="Comment indiquer ta niche">
-        <button type="button" class="ds-scope-btn actif" id="tendancesModeSaisieBtn" onclick="choisirModeNicheTendances(true)">Saisir</button>
-        <button type="button" class="ds-scope-btn" id="tendancesModeListeBtn" onclick="choisirModeNicheTendances(false)">Choisir dans la liste</button>
-      </div>
-      <div class="ds-field" id="tendancesChampSaisie">
-        <input class="ds-input" id="tendancesInput" maxlength="80" placeholder="Ta niche : cuisine, fitness, business…" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();lancerTendances();}"/>
-      </div>
-      <div class="ds-field" id="tendancesChampListe" style="display:none">
-        <select class="ctx-input" id="tendancesSelect">
-          <option value="">Choisis ta niche…</option>
-          <option value="art">Art & Créativité</option>
-          <option value="beauté">Beauté & Mode</option>
-          <option value="business">Business & Entrepreneuriat</option>
-          <option value="célébrités">Célébrités & People</option>
-          <option value="société">Culture & Société</option>
-          <option value="cuisine">Cuisine & Food</option>
-          <option value="développement personnel">Développement personnel</option>
-          <option value="éducation">Éducation</option>
-          <option value="faits divers">Faits divers & Crime</option>
-          <option value="finance">Finance & Argent</option>
-          <option value="actualité">Géopolitique & Actualité</option>
-          <option value="histoire">Histoire</option>
-          <option value="immobilier">Immobilier & Investissement</option>
-          <option value="lifestyle">Lifestyle</option>
-          <option value="motivation">Motivation & Mindset</option>
-          <option value="paranormal">Mystères & Paranormal</option>
-          <option value="parentalité">Parentalité & Famille</option>
-          <option value="relation amoureuse">Relation & Amour</option>
-          <option value="religion">Religion & Foi</option>
-          <option value="bien-être">Santé & Bien-être</option>
-          <option value="spiritualité">Spiritualité & Philosophie</option>
-          <option value="fitness">Sport & Fitness</option>
-          <option value="technologie">Technologie & IA</option>
-          <option value="voyage">Voyage & Découverte</option>
-        </select>
-      </div>
-      <div class="ds-field" id="tendancesChampZone">
-        <input class="ds-input" id="tendancesZoneInput" maxlength="80" placeholder="Zone géographique : monde entier, Europe, Afrique, Côte d'Ivoire…" autocapitalize="off" autocorrect="off" spellcheck="false" onkeydown="if(event.key==='Enter'){event.preventDefault();lancerTendances();}"/>
-      </div>
-      <button class="btn-generate" id="tendancesGoBtn" style="width:100%;margin-top:18px" onclick="lancerTendances()">
-        <span id="tendancesGoArrow">Analyser</span>
-      </button>
-      <p class="ds-note" id="tendancesNote"><span class="ds-note-ico"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" style="display:block" aria-hidden="true"><rect x="5" y="11" width="14" height="9" rx="2"/><path d="M8 11V7.5a4 4 0 0 1 8 0V11"/></svg></span><span>Réservé au plan Pro, 1 analyse par mois. Ta niche en 1 à 3 mots suffit (ex. « cuisine africaine »).</span></p>
-      <div class="err" id="tendancesError" style="display:none;margin-top:14px"></div>
-    </div>
-
-    <div id="tendancesLoading" style="display:none;margin-top:32px">
-      <div class="score-card ds-loading-card">
-        <h3 class="ds-loading-title">Benchmark de ta niche<br/>en cours</h3>
-        <p class="ds-loading-sub" id="tendancesLoadingSub">Recherche des vidéos qui cartonnent…</p>
-        <p class="ds-loading-note">On transcrit chaque vidéo pour en tirer le registre de langage et les patterns qui reviennent. Peut prendre plusieurs minutes ☕, on s'occupe du reste.</p>
-        <div class="ds-loading-icon">
-          <svg viewBox="0 0 24 24" class="ds-loading-bolt">
-            <path d="M13 2 L5 13 H11 L10 22 L19 10 H13 L14 2 Z" fill="none" stroke="#FDB71E" stroke-width="1.4" stroke-linejoin="round" stroke-linecap="round"/>
-          </svg>
-        </div>
-        <div class="ds-loading-pct" id="tendancesLoadingPct">0%</div>
-        <div class="ds-loading-status" id="tendancesLoadingStatus">On cherche les vidéos de ta niche…</div>
-        <div class="metric-bar" style="margin-top:10px"><div class="metric-fill" id="tendancesLoadingBar" style="width:0%"></div></div>
-      </div>
-    </div>
-
-    <div id="tendancesResults" style="display:none;margin-top:32px"></div>
-  </div>
-</section>
 <!-- ══ MODULE OUTILS TIKTOK (service annexe : transcription / téléchargement) ══ -->
 <section id="tiktokOutilsFlow" style="display:none">
   <div class="ds-wrap">
@@ -2050,40 +1965,39 @@
      conservé (avant js/api.js et js/audit.js qui en dépendent au chargement). -->
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
-<script src="js/modeles.js?v=20261118-25"></script>
+<script src="js/modeles.js?v=20261118-26"></script>
 
-<script src="js/api.js?v=20261118-25"></script>
-<script src="js/profil.js?v=20261118-25"></script>
-<script src="js/recommandations.js?v=20261118-25"></script>
-<script src="js/historique.js?v=20261118-25"></script>
-<script src="js/abonnement.js?v=20261118-25"></script>
-<script src="js/paiement-ligne.js?v=20261118-25"></script>
-<script src="js/ui.js?v=20261118-25"></script>
-<script src="js/preuve-sociale.js?v=20261118-25"></script>
-<script src="js/auth.js?v=20261118-25"></script>
-<script src="js/state.js?v=20261118-25"></script>
-<script src="js/audit.js?v=20261118-25"></script>
-<script src="js/admin.js?v=20261118-25"></script>
-<script src="js/admin-paiement.js?v=20261118-25"></script>
-<script src="js/serie.js?v=20261118-25"></script>
-<script src="js/navigation.js?v=20261118-25"></script>
-<script src="js/storytelling.js?v=20261118-25"></script>
-<script src="js/storyboard.js?v=20261118-25"></script>
-<script src="js/storyboard-seul.js?v=20261118-25"></script>
-<script src="js/viral.js?v=20261118-25"></script>
-<script src="js/tendances.js?v=20261118-25"></script>
-<script src="js/tiktok-outils.js?v=20261118-25"></script>
-<script src="js/voix-enregistree.js?v=20261118-25"></script>
-<script src="js/montage.js?v=20261118-25"></script>
-<script src="js/montage-manuel.js?v=20261118-25"></script>
-<script src="js/montage-guide.js?v=20261118-25"></script>
-<script src="js/diagnostic-sommaire.js?v=20261118-25"></script>
-<script src="js/diagnostic-fusion.js?v=20261118-25"></script>
-<script src="js/carrousel.js?v=20261118-25"></script>
-<script src="js/generation.js?v=20261118-25"></script>
-<script src="js/niche-auto.js?v=20261118-25"></script>
-<script src="js/app.js?v=20261118-25"></script>
-<script src="js/pwa.js?v=20261118-25"></script>
+<script src="js/api.js?v=20261118-26"></script>
+<script src="js/profil.js?v=20261118-26"></script>
+<script src="js/recommandations.js?v=20261118-26"></script>
+<script src="js/historique.js?v=20261118-26"></script>
+<script src="js/abonnement.js?v=20261118-26"></script>
+<script src="js/paiement-ligne.js?v=20261118-26"></script>
+<script src="js/ui.js?v=20261118-26"></script>
+<script src="js/preuve-sociale.js?v=20261118-26"></script>
+<script src="js/auth.js?v=20261118-26"></script>
+<script src="js/state.js?v=20261118-26"></script>
+<script src="js/audit.js?v=20261118-26"></script>
+<script src="js/admin.js?v=20261118-26"></script>
+<script src="js/admin-paiement.js?v=20261118-26"></script>
+<script src="js/serie.js?v=20261118-26"></script>
+<script src="js/navigation.js?v=20261118-26"></script>
+<script src="js/storytelling.js?v=20261118-26"></script>
+<script src="js/storyboard.js?v=20261118-26"></script>
+<script src="js/storyboard-seul.js?v=20261118-26"></script>
+<script src="js/viral.js?v=20261118-26"></script>
+<script src="js/tiktok-outils.js?v=20261118-26"></script>
+<script src="js/voix-enregistree.js?v=20261118-26"></script>
+<script src="js/montage.js?v=20261118-26"></script>
+<script src="js/montage-manuel.js?v=20261118-26"></script>
+<script src="js/montage-guide.js?v=20261118-26"></script>
+<script src="js/diagnostic-sommaire.js?v=20261118-26"></script>
+<script src="js/diagnostic-fusion.js?v=20261118-26"></script>
+<script src="js/carrousel.js?v=20261118-26"></script>
+<script src="js/generation.js?v=20261118-26"></script>
+<script src="js/niche-auto.js?v=20261118-26"></script>
+<script src="js/app.js?v=20261118-26"></script>
+<script src="js/pwa.js?v=20261118-26"></script>
 
 <!-- POP-UP RAPPEL ABONNEMENT (après 3 générations) -->
 <div class="modal-overlay" id="rappelOverlay">
