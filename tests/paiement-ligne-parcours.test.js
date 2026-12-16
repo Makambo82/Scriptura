@@ -95,15 +95,15 @@ test('parcours complet : formulaire, prix, demande envoyée sans prix du navigat
     assert.equal(await page.evaluate(() => document.getElementById('plIndicatif').textContent), '+229');
     // Un logo d'opérateur devant chaque ligne du menu : [logo] MTN Bénin.
     assert.deepEqual(await page.evaluate(() => [...document.getElementById('plReseau').options].filter(o => o.value).map(o => o.dataset.logo)),
-      ['assets/operateurs/celtiis.svg', 'assets/operateurs/mtn.svg', 'assets/operateurs/moov.svg']);
-    assert.equal(await page.evaluate(() => _plLogoReseau('nouveau_reseau_xx')), 'assets/operateurs/generique.svg', 'réseau inconnu : pastille générique');
+      ['assets/operateurs/celtiis.png', 'assets/operateurs/mtn.png', 'assets/operateurs/moov.png']);
+    assert.equal(await page.evaluate(() => _plLogoReseau('nouveau_reseau_xx')), 'assets/operateurs/generique.png', 'réseau inconnu : pastille générique');
     await page.click('#plReseaux .custom-select-trigger');
     await page.waitForFunction(() => [...document.querySelectorAll('#plReseaux .custom-select-option img.cs-logo')].length === 3);
     await page.waitForFunction(() => [...document.querySelectorAll('#plReseaux .custom-select-option img.cs-logo')].every(i => i.complete && i.naturalWidth > 0));
     await page.click('#plReseaux .custom-select-option:nth-child(3)');
     assert.equal(await page.evaluate(() => document.getElementById('plReseau').value), 'mtn_bj', 'un tap sur la ligne choisit le réseau');
     assert.match(await page.evaluate(() => document.querySelector('#plReseaux .custom-select-trigger').textContent), /MTN Bénin/);
-    assert.equal(await page.evaluate(() => document.querySelector('#plReseaux .custom-select-trigger .cs-logo').getAttribute('src')), 'assets/operateurs/mtn.svg', 'le logo reste visible une fois choisi');
+    assert.equal(await page.evaluate(() => document.querySelector('#plReseaux .custom-select-trigger .cs-logo').getAttribute('src')), 'assets/operateurs/mtn.png', 'le logo reste visible une fois choisi');
     await page.fill('#plPrenom', 'Awa');
     await page.fill('#plTel', '97 50 50 50');
     await page.click('#plPayerBtn');
@@ -300,16 +300,34 @@ test('REPRISE : le client qui a fermé l\'app après avoir payé retrouve son co
   } finally { await navigateur.close(); await arreter(); }
 });
 
-test('chaque marque connue a son fichier de logo, et le tiret cadratin n\'apparaît nulle part dans les logos', () => {
+test('chaque marque connue a son fichier de logo (image PNG valide), les variantes de code retombent sur la bonne marque', async () => {
   const fs = require('fs'), path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'paiement-ligne.js'), 'utf8');
   const marques = JSON.parse(src.match(/_PL_MARQUES = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
-  assert.ok(marques.length >= 7);
+  assert.deepEqual(marques, ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo', 'expresso', 'free']);
   for (const m of [...marques, 'generique']) {
-    const f = path.join(__dirname, '..', 'assets', 'operateurs', m + '.svg');
+    const f = path.join(__dirname, '..', 'assets', 'operateurs', m + '.png');
     assert.ok(fs.existsSync(f), 'logo manquant : ' + m);
-    const svg = fs.readFileSync(f, 'utf8');
-    assert.match(svg, /^<svg[^>]+viewBox/);
-    assert.ok(!/<script|onload|href=/i.test(svg), 'un logo ne contient aucun script ni lien');
+    const buf = fs.readFileSync(f);
+    assert.equal(buf.slice(1, 4).toString(), 'PNG', m + ' n\'est pas un PNG');
+    assert.ok(buf.length > 500 && buf.length < 60000, m + ' : taille inattendue ' + buf.length);
   }
+  // Pas de vieux fichiers orphelins : un logo par marque, pas un de plus.
+  const presents = fs.readdirSync(path.join(__dirname, '..', 'assets', 'operateurs')).sort();
+  assert.deepEqual(presents, [...marques, 'generique'].map(m => m + '.png').sort());
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    const { page } = await ouvrir(navigateur, baseUrl, () => undefined);
+    const rep = await page.evaluate(() => ({
+      mtn: _plLogoReseau('mtn_bj'), momo: _plLogoReseau('mtn_ci'), orange: _plLogoReseau('orange_ci'), wave: _plLogoReseau('wave_ci'),
+      free: _plLogoReseau('freemoney_sn'), free2: _plLogoReseau('free_sn'), expresso: _plLogoReseau('expresso_sn'),
+      inconnu: _plLogoReseau('wizall_sn'), vide: _plLogoReseau('')
+    }));
+    assert.deepEqual(rep, {
+      mtn: 'assets/operateurs/mtn.png', momo: 'assets/operateurs/mtn.png', orange: 'assets/operateurs/orange.png', wave: 'assets/operateurs/wave.png',
+      free: 'assets/operateurs/free.png', free2: 'assets/operateurs/free.png', expresso: 'assets/operateurs/expresso.png',
+      inconnu: 'assets/operateurs/generique.png', vide: 'assets/operateurs/generique.png'
+    });
+  } finally { await navigateur.close(); await arreter(); }
 });

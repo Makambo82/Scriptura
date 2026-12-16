@@ -90,13 +90,14 @@ function _plPrixPays(prixFcfa, pays) {
 }
 
 // Logo de l'opérateur, deviné d'après le code réseau de SasPay (mtn_bj, orange_ci,
-// wave_ci...). Les fichiers sont dans assets/operateurs/ : pour mettre le logo
-// officiel d'une marque, il suffit de remplacer le fichier du même nom. Marque
+// wave_ci, freemoney_sn...). Les fichiers sont dans assets/operateurs/ : pour
+// changer un logo, il suffit de remplacer le fichier du même nom. Marque
 // inconnue (nouveau réseau ajouté par SasPay) : pastille générique.
-const _PL_MARQUES = ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo'];
+const _PL_MARQUES = ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo', 'expresso', 'free'];
 function _plLogoReseau(code) {
-  const marque = String(code || '').split('_')[0];
-  return 'assets/operateurs/' + (_PL_MARQUES.indexOf(marque) >= 0 ? marque : 'generique') + '.svg';
+  const prefixe = String(code || '').split('_')[0];
+  const marque = _PL_MARQUES.find(m => prefixe === m || (m === 'free' && prefixe === 'freemoney'));
+  return 'assets/operateurs/' + (marque || 'generique') + '.png';
 }
 
 function _plPaysChoisi() {

@@ -89,7 +89,7 @@ function initCustomSelect(select) {
   trigger.setAttribute('aria-haspopup', 'listbox');
   // Logo optionnel (data-logo sur l'<option>, ex. opérateur Mobile Money au
   // paiement) : caché tant qu'aucune option retenue n'en porte un.
-  trigger.innerHTML = '<img class="cs-logo" alt="" width="22" height="22" hidden/><span class="cs-label"></span>'
+  trigger.innerHTML = '<img class="cs-logo" alt="" width="28" height="28" hidden/><span class="cs-label"></span>'
     + '<svg class="cs-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   wrap.appendChild(trigger);
 
@@ -136,7 +136,7 @@ function initCustomSelect(select) {
       const description = opt.dataset.description || '';
       const logoOpt = opt.dataset.logo || '';
       item.innerHTML = '<svg class="cs-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>'
-        + (logoOpt ? '<img class="cs-logo" alt="" width="22" height="22" loading="lazy" src="' + logoOpt + '" onerror="this.style.display=\'none\'"/>' : '')
+        + (logoOpt ? '<img class="cs-logo" alt="" width="28" height="28" loading="lazy" src="' + logoOpt + '" onerror="this.style.display=\'none\'"/>' : '')
         + '<span class="cs-option-main"><span class="cs-option-label">' + (opt.textContent || '') + '</span>'
         + (description ? '<small class="cs-option-desc">' + description + '</small>' : '')
         + '</span>';
