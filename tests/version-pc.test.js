@@ -241,3 +241,80 @@ test('téléphone : le script reste en pile, une seule colonne, aucune carte « 
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); await arreter(); }
 });
+
+// ── Série, diagnostic, carrousel ──
+const DIAG = {
+  engagement: { disponible: true, score: 22, constat: 'Bon taux de likes.' }, vues_moyennes: { disponible: true, score: 15, constat: 'Vues correctes.' },
+  regularite: { disponible: true, score: 12, constat: 'Publications espacées.' }, croissance_abonnes: { disponible: true, score: 8, constat: 'Croissance modeste.' },
+  viralite: { disponible: true, score: 4, constat: 'Peu de pics.' }, abonnes: 45210, likesCumules: 812400,
+  bio: { etat: 'floue', actuelle: 'Créateur', critique: 'Ne dit pas ce que tu fais.', suggestions: ['Précise ta niche'] },
+  niche: { disponible: true, etat: 'claire', nom: 'Cuisine rapide', analyse: ['Cohérent'] },
+  top_videos: [{ sujet: 'Pâtes', vues: 850000, constat: 'Hook efficace.' }], flop_videos: [{ sujet: 'Vlog', vues: 4200, constat: 'Hors sujet.' }],
+  concepts_recurrents: ['Recette en 60 secondes'], leviers_prioritaires: [{ titre: 'Régularité', detail: 'Publier 4x par semaine.' }],
+  evolution: { constat: 'Changement de cap.', pivot: true, avant: 'Vlogs', apres: 'Recettes', formule_gagnante: 'Recette + astuce' }
+};
+async function afficherDiag(page) {
+  await page.evaluate((d) => { masquerTousLesEcrans(); document.getElementById('diagSommaireFlow').style.display = 'block'; if (typeof toggleDiagSommaireEntree === 'function') toggleDiagSommaireEntree(false); afficherDiagnosticSommaireResultat(d, 'creatrice', true); }, DIAG);
+  await page.waitForTimeout(700);
+}
+async function afficherSerie(page) {
+  await page.evaluate(() => {
+    window._serieGet = async () => ({ titre: 'Série test', concept: 'Concept.', nb_episodes: 5, bible: { format: 'Face caméra' },
+      episodes: [1, 2, 3].map(n => ({ num: n, titre: 'Épisode ' + n, script: 'HOOK\nAccroche.\n\nCORPS\nCorps du récit.', directives: 'Plan serré.' })) });
+    masquerTousLesEcrans(); document.getElementById('serieFlow').style.display = 'block'; ouvrirSerie('x1');
+  });
+  await page.waitForSelector('.serie-episode', { timeout: 5000 });
+  await page.waitForTimeout(400);
+}
+async function afficherCarrousel(page) {
+  await page.evaluate(() => {
+    masquerTousLesEcrans(); document.getElementById('carrouselFlow').style.display = 'block';
+    carrouselResultat = normaliserResultatCarrousel({ titre: 'Test', legende: 'L', hashtags: ['#a'], slides: [1, 2, 3, 4].map(i => ({ gabarit: 'contenu', emoji: '💪', titre: 'Slide ' + i, definition: 'Définition ' + i, points: ['p'] })) });
+    carrouselImages = new Array(4).fill(null); document.getElementById('carrouselResults').style.display = 'block'; renderCarrousel();
+  });
+  await page.waitForSelector('.car-slide', { timeout: 5000 });
+  await page.waitForTimeout(400);
+}
+const lefts = (page, sel) => page.evaluate((s) => [...document.querySelectorAll(s)].map(e => { const r = e.getBoundingClientRect(); return { g: Math.round(r.left), l: Math.round(r.width), h: Math.round(r.top + scrollY) }; }), sel);
+
+test('ordinateur : série (épisodes par deux), diagnostic (tableau de bord), carrousel (slides par deux) ; téléphone : une colonne comme avant', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    for (const [l, h, pc] of [[1440, 900, true], [390, 844, false]]) {
+      const { page, erreurs } = await ouvrir(navigateur, baseUrl, l, h);
+
+      await afficherSerie(page);
+      const eps = await lefts(page, '.serie-episode');
+      assert.equal(eps.length, 3);
+      assert.equal(new Set(eps.map(e => e.g)).size, pc ? 2 : 1, `série ${l}px`);
+      if (pc) assert.ok(Math.abs(eps[0].h - eps[1].h) < 4, 'épisodes 1 et 2 sur la même ligne');
+      else assert.ok(eps.every(e => e.l > l * 0.8), 'téléphone : épisodes pleine largeur');
+      // Les boutons d'action restent pleine largeur.
+      const btn = await page.evaluate(() => document.getElementById('serieEpBtn').getBoundingClientRect().width);
+      assert.ok(btn > eps[0].l * (pc ? 1.9 : 0.95), `bouton « générer l'épisode » pleine largeur (${btn})`);
+
+      await afficherDiag(page);
+      const d = await page.evaluate(() => {
+        const g = (s) => { const e = document.querySelector('#diagSommaireResults > ' + s); if (!e) return null; const r = e.getBoundingClientRect(); return { g: Math.round(r.left), l: Math.round(r.width), h: Math.round(r.top + scrollY) }; };
+        return { score: g('.ds-score-card'), dims: g('.ds-dims-grid') };
+      });
+      assert.ok(d.score && d.dims, 'score et mesures présents');
+      if (pc) {
+        assert.ok(d.dims.g > d.score.g + 300 && Math.abs(d.dims.h - d.score.h) < 5, 'le score à gauche, ses mesures à droite : ' + JSON.stringify(d));
+        const cartes = await lefts(page, '#diagSommaireResults > .score-card:not(.ds-score-card)');
+        assert.ok(new Set(cartes.map(c => c.g)).size === 2, 'les analyses en deux colonnes');
+      } else {
+        assert.equal(d.dims.g, d.score.g, 'téléphone : empilés');
+      }
+
+      await afficherCarrousel(page);
+      const sl = await lefts(page, '.car-slide');
+      assert.equal(sl.length, 4);
+      assert.equal(new Set(sl.map(e => e.g)).size, pc ? 2 : 1, `carrousel ${l}px`);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 0, true, 'aucun débordement horizontal');
+      assert.deepEqual(erreurs, []);
+      await page.close();
+    }
+  } finally { await navigateur.close(); await arreter(); }
+});
