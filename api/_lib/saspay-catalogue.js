@@ -67,6 +67,14 @@ function marquesCodeSms() {
 function reseauDemandeCodeSms(codeReseau) {
   return marquesCodeSms().has(String(codeReseau || '').toLowerCase().split('_')[0]);
 }
+// Ces réseaux (Wizall, Coris) sont MASQUÉS tant que le propriétaire n'a pas fait
+// un test réel d'achat : l'étape du code SMS est codée et testée, mais SasPay ne
+// documente pas la réponse de confirmation. SASPAY_ACTIVER_CODE_SMS=1 les rend
+// disponibles. Un code SMS signalé seulement par SasPay à la création (réseau
+// non listé ici) n'est pas concerné.
+function codeSmsActive() {
+  return String(process.env.SASPAY_ACTIVER_CODE_SMS || '').trim() === '1';
+}
 
 function modeFrais() {
   return (process.env.SASPAY_FRAIS || '').trim().toUpperCase() === 'ADD_ON' ? 'ADD_ON' : 'DEDUCTED';
@@ -93,6 +101,7 @@ function construireCatalogue(lignes, { exclus = reseauxExclus(), taux = tauxConf
     if (!indicatif) continue;
     const reseau = String(l.network_code || '').toLowerCase();
     if (!/^[a-z0-9_]{2,40}$/.test(reseau) || exclus.has(reseau)) continue;
+    if (reseauDemandeCodeSms(reseau) && !codeSmsActive()) continue;
     const payin = l.payin;
     if (!payin || payin.available !== true || !Array.isArray(payin.tiers) || !payin.tiers.length) continue;
     const devise = String(l.currency || '').toUpperCase();
@@ -164,6 +173,7 @@ export {
   modeFrais,
   tauxConfigures,
   reseauDemandeCodeSms,
+  codeSmsActive,
   normaliserTelephonePays,
   _viderCacheCatalogue
 };

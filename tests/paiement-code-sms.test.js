@@ -47,7 +47,7 @@ test('signal de SasPay : les formes probables de « code SMS attendu » sont rec
 
 test('options : le réseau « code SMS » est signalé au navigateur ; création : codeSms vrai pour Wizall, faux pour MTN', async () => {
   const { etat, env } = mondeAvecLimites({ avecSenegal: true, codeSmsValide: '123456' });
-  const restaurer = avecEnv(env);
+  const restaurer = avecEnv({ ...env, SASPAY_ACTIVER_CODE_SMS: '1' });
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     const o = await appel(handler, { action: 'options' });
@@ -66,7 +66,7 @@ test('options : le réseau « code SMS » est signalé au navigateur ; création
 
 test('signal SasPay sur un réseau non listé : codeSms vrai aussi', async () => {
   const { env } = mondeAvecLimites({ signalOtp: true });
-  const restaurer = avecEnv(env);
+  const restaurer = avecEnv({ ...env, SASPAY_ACTIVER_CODE_SMS: '1' });
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     const c = await appel(handler, { action: 'creer', plan: 'creator', prenom: 'Awa', telephone: '97505050', pays: 'BJ', reseau: 'mtn_bj' });
@@ -76,7 +76,7 @@ test('signal SasPay sur un réseau non listé : codeSms vrai aussi', async () =>
 
 test('parcours : code faux refusé (rien activé), bon code accepté, accès ouvert une seule fois, aucune confirmation répétée une fois fini', async () => {
   const { etat, env } = mondeAvecLimites({ avecSenegal: true, codeSmsValide: '123456' });
-  const restaurer = avecEnv(env);
+  const restaurer = avecEnv({ ...env, SASPAY_ACTIVER_CODE_SMS: '1' });
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     const c = await appel(handler, WIZALL);
@@ -109,7 +109,7 @@ test('parcours : code faux refusé (rien activé), bon code accepté, accès ouv
 
 test('refus avant tout appel à SasPay : format de code, identifiant, paiement inconnu ; une panne de SasPay n\'est jamais prise pour un mauvais code', async () => {
   const { etat, env } = mondeAvecLimites({ avecSenegal: true, codeSmsValide: '123456' });
-  const restaurer = avecEnv(env);
+  const restaurer = avecEnv({ ...env, SASPAY_ACTIVER_CODE_SMS: '1' });
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     const c = await appel(handler, WIZALL);
@@ -122,7 +122,7 @@ test('refus avant tout appel à SasPay : format de code, identifiant, paiement i
   } finally { restaurer(); }
 
   const m2 = mondeAvecLimites({ avecSenegal: true, codeSmsValide: '123456', confirmHttp: 503 });
-  const r2 = avecEnv(m2.env);
+  const r2 = avecEnv({ ...m2.env, SASPAY_ACTIVER_CODE_SMS: '1' });
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     const c = await appel(handler, WIZALL);
@@ -134,7 +134,7 @@ test('refus avant tout appel à SasPay : format de code, identifiant, paiement i
 
 test('anti-devinette : 8 essais par paiement, puis refus net sans appeler SasPay', async () => {
   const { etat, env } = mondeAvecLimites({ avecSenegal: true, codeSmsValide: '123456' });
-  const restaurer = avecEnv(env);
+  const restaurer = avecEnv({ ...env, SASPAY_ACTIVER_CODE_SMS: '1' });
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     const c = await appel(handler, WIZALL);
@@ -146,4 +146,37 @@ test('anti-devinette : 8 essais par paiement, puis refus net sans appeler SasPay
     const c2 = await appel(handler, { ...WIZALL, telephone: '77 765 43 21' }, '9.9.9.9');
     assert.equal((await appel(handler, { action: 'confirmer-code', id: c2.id, otp: '123456' }, '9.9.9.9')).ok, true);
   } finally { restaurer(); }
+});
+
+test('par défaut Wizall et Coris sont MASQUÉS (tant qu\'aucun test réel n\'a été fait) : absents du menu, création refusée ; SASPAY_ACTIVER_CODE_SMS=1 les rend disponibles', async () => {
+  const { etat, env } = mondeAvecLimites({ avecSenegal: true, codeSmsValide: '123456' });
+  // Un réseau Coris au Bénin dans la liste de SasPay.
+  const fetchBase = global.fetch;
+  global.fetch = async (url, o = {}) => {
+    const rep = await fetchBase(url, o);
+    if (String(url).endsWith('/pricing/my-rates/')) {
+      const j = await rep.json();
+      const { ligneTarif } = require('./helpers/faux-saspay');
+      j.data.push(ligneTarif('BJ', 'Bénin', 'XOF', 'coris_bj', 'Coris Money Bénin'));
+      return { ok: true, status: 200, json: async () => j };
+    }
+    return rep;
+  };
+  const restaurer = avecEnv(env);
+  try {
+    const { default: handler } = await import('../api/data.js?t=' + Date.now());
+    let o = await appel(handler, { action: 'options' });
+    const codes = o.pays.flatMap(p => p.reseaux.map(r => r.code));
+    assert.ok(codes.includes('wave_sn') && codes.includes('mtn_bj'), 'les autres réseaux restent proposés');
+    assert.ok(!codes.includes('wizall_sn') && !codes.includes('coris_bj'), 'masqués : ' + codes.join(','));
+    assert.deepEqual(o.pays.find(p => p.code === 'SN').reseaux.map(r => r.code), ['wave_sn']);
+    assert.equal((await appel(handler, WIZALL)).erreur, 'reseau_invalide', 'même en forçant la requête');
+    assert.equal(etat.paiements.length, 0);
+
+    process.env.SASPAY_ACTIVER_CODE_SMS = '1';
+    o = await appel(handler, { action: 'options' });
+    const codes2 = o.pays.flatMap(p => p.reseaux.map(r => r.code));
+    assert.ok(codes2.includes('wizall_sn') && codes2.includes('coris_bj'));
+    assert.equal((await appel(handler, WIZALL)).ok, true);
+  } finally { global.fetch = fetchBase; restaurer(); }
 });
