@@ -1657,7 +1657,7 @@ function renderStory(d) {
 
   // Rendu : score en haut, puis accordéon (1re carte ouverte, clic sur + pour ouvrir)
   out.innerHTML = scoreHTML + sections.map((sec, i) => `
-    <div class="out-card sb-appear${i === 0 ? ' open' : ''}" style="animation-delay:${(i + 1) * 0.12}s">
+    <div class="out-card sb-appear${i === 0 ? ' open' : ''}"${(sec.titre === 'Le récit' || sec.titre === 'Storyboard visuel') ? ' data-large="1"' : ''} style="animation-delay:${(i + 1) * 0.12}s">
       <div class="out-header" onclick="toggleCard(this.parentElement)">
         <div class="out-title">${auditEsc(sec.titre)}</div>
         <div class="out-toggle">+</div>
