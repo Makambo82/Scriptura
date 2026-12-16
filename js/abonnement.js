@@ -560,7 +560,7 @@ function openPaywall() {
   if (titre) titre.innerHTML = 'Tu as utilisé tes<br/>générations du mois.';
   if (desc) desc.textContent = 'Passe au plan Creator pour continuer à générer chaque mois, ou au plan Pro pour débloquer aussi le diagnostic TikTok.';
   if (prix) prix.textContent = '6.000 FCFA';
-  if (wa) wa.href = 'https://wa.me/22995056424?text=' + encodeURIComponent(PLANS.creator.wa);
+  if (wa) wa.href = 'https://wa.me/2290196159994?text=' + encodeURIComponent(PLANS.creator.wa);
   document.getElementById('paywall').classList.add('active');
 }
 function closePaywall() {
@@ -796,7 +796,7 @@ function acheterPack(index) {
   if (typeof demarrerPaiementEnLigne === 'function' && demarrerPaiementEnLigne({ type: 'pack', qte: p.qte })) return;
   const prixFmt = formaterNombre(p.prix) + ' FCFA';
   const msg = 'Bonjour, je veux acheter ' + p.label + ' Scriptura (diagnostic ou série), ' + prixFmt;
-  window.open('https://wa.me/22995056424?text=' + encodeURIComponent(msg), '_blank');
+  window.open('https://wa.me/2290196159994?text=' + encodeURIComponent(msg), '_blank');
 }
 
 // L'utilisateur a choisi un plan : on ferme la fenêtre de choix et on ouvre
@@ -809,5 +809,5 @@ function choisirPlan(cle) {
   closePlans();
   // Paiement en ligne (Mobile Money) d'abord ; WhatsApp si indisponible.
   if (typeof demarrerPaiementEnLigne === 'function' && demarrerPaiementEnLigne({ type: 'abonnement', plan: cle })) return;
-  window.open('https://wa.me/22995056424?text=' + encodeURIComponent(p.wa), '_blank');
+  window.open('https://wa.me/2290196159994?text=' + encodeURIComponent(p.wa), '_blank');
 }

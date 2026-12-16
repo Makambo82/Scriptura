@@ -19,7 +19,7 @@ const PL_CLE_EN_COURS = 'scriptura_paiement_en_cours';
 const PL_SONDAGE_MS = 4000;
 const PL_ATTENTE_MAX_MS = 4 * 60 * 1000;
 const PL_VALIDITE_REPRISE_MS = 48 * 60 * 60 * 1000;
-const PL_WHATSAPP = 'https://wa.me/22995056424?text=';
+const PL_WHATSAPP = 'https://wa.me/2290196159994?text=';
 
 let _plOptions = null;          // { disponible, pays: [{ code, nom, devise, indicatif, taux, reseaux }], fraisMode } ; null tant qu'on ne sait pas
 let _plEtat = null;             // { type, plan, qte, libelle, codeExistant, id, minuteur, debut }

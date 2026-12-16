@@ -49,7 +49,7 @@ test('paiement en ligne indisponible : « Choisir Creator » ouvre WhatsApp comm
     assert.equal(await overlayOuvert(page), false);
     const ouv = await page.evaluate(() => window.__ouvertures);
     assert.equal(ouv.length, 1);
-    assert.match(ouv[0], /^https:\/\/wa\.me\/22995056424\?text=.*Creator/);
+    assert.match(ouv[0], /^https:\/\/wa\.me\/2290196159994\?text=.*Creator/);
     await page.evaluate(() => acheterPack(0));
     assert.equal((await page.evaluate(() => window.__ouvertures)).length, 2, 'les packs aussi retombent sur WhatsApp');
     if (erreursJs.length) throw new Error('Exceptions JS : ' + erreursJs.join(' | '));
