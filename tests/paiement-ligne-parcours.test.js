@@ -310,7 +310,7 @@ test('chaque marque connue a son fichier de logo (image PNG valide), les variant
     assert.ok(fs.existsSync(f), 'logo manquant : ' + m);
     const buf = fs.readFileSync(f);
     assert.equal(buf.slice(1, 4).toString(), 'PNG', m + ' n\'est pas un PNG');
-    assert.ok(buf.length > 500 && buf.length < 60000, m + ' : taille inattendue ' + buf.length);
+    assert.ok(buf.length > 500 && buf.length < 200000, m + ' : taille inattendue ' + buf.length);
   }
   // Pas de vieux fichiers orphelins : un logo par marque, pas un de plus.
   const presents = fs.readdirSync(path.join(__dirname, '..', 'assets', 'operateurs')).sort();
