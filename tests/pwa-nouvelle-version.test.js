@@ -37,6 +37,11 @@ test('une mise en ligne affiche la bannière, « Plus tard » la fait taire, « 
     await page.evaluate(() => verifierNouvelleVersion(true));
     assert.match(await banniere() || '', /nouvelle version de Scriptura est prête/,
       'une mise en ligne (nouveau ?v=) doit afficher la bannière');
+    // Retour propriétaire : la bannière de mise à jour est EN HAUT de l'écran.
+    await page.waitForTimeout(600);
+    const boite = await page.evaluate(() => { const r = document.getElementById('majBanner').getBoundingClientRect(); return { haut: r.top, bas: r.bottom, h: innerHeight }; });
+    assert.ok(boite.haut >= 0 && boite.haut < 40, 'collée en haut : ' + boite.haut);
+    assert.ok(boite.bas < boite.h / 2, 'jamais dans le bas de l\'écran : ' + boite.bas);
 
     await page.click('#majFermerBtn');
     await page.evaluate(() => verifierNouvelleVersion(true));

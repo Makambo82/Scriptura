@@ -79,7 +79,9 @@
 
     const b = document.createElement('div');
     b.id = 'majBanner';
-    b.className = 'maj-banner';
+    // En haut de l'écran (retour propriétaire) : le bas est réservé à l'invitation
+    // à installer et ne masque plus les boutons de l'app.
+    b.className = 'maj-banner maj-banner-haut';
     b.setAttribute('role', 'status');
     b.setAttribute('aria-live', 'polite');
     b.innerHTML =
@@ -202,6 +204,10 @@
     installPrompt = e;
     const btns = document.querySelectorAll('[data-install-app]');
     btns.forEach((btn) => { btn.style.display = 'flex'; });
+    // Une invitation « manuelle » déjà affichée (Android sans prompt) est
+    // remplacée par la vraie, avec son bouton Installer.
+    const manuelle = document.getElementById('installBanner');
+    if (manuelle && manuelle.getAttribute('data-manuel') === '1') { manuelle.remove(); proposerInstallation(true); return; }
     if (delaiInvitationEcoule) proposerInstallation(false);
   });
 
@@ -233,7 +239,7 @@
     if (!installPrompt) {
       // iPhone / iPad : Safari ne propose jamais l'installation, on montre
       // le geste exact à faire (même bulle que l'invitation automatique).
-      if (modeIOS) { proposerInstallation(true); return; }
+      if (modeIOS || modeAndroid) { proposerInstallation(true); return; }
       // Le prompt n'est pas dispo (conditions non remplies). On donne la
       // marche à suivre.
       alert(
@@ -253,6 +259,8 @@
       b.style.display = 'none';
     });
     installPrompt = null;
+    memoriserInstallee();
+    retirerInvitationInstall();
   });
 
   // ───────────────────────────────────────────────────────
@@ -272,16 +280,44 @@
   // l'écran d'accueil, la consigne serait fausse : on ne propose rien.
   const iosIntegre = estIOS && !/CriOS|FxiOS|EdgiOS|OPiOS/.test(UA) && !(/Safari\//.test(UA) && /Version\//.test(UA));
   const modeIOS = estIOS && !iosIntegre;
+  // Android : pareil, le navigateur intégré de TikTok, Instagram, Facebook... et
+  // les WebView ne savent pas installer une app.
+  const androidIntegre = estAndroid && (/; wv\)|FBAN|FBAV|Instagram|TikTok|musical_ly|BytedanceWebview|Snapchat|Line\//i.test(UA));
+  const modeAndroid = estAndroid && !androidIntegre;
+  const chromeAndroid = modeAndroid && /Chrome\//.test(UA) && !/SamsungBrowser|EdgA|OPR\/|OPT\/|Firefox|UCBrowser|Vivaldi|DuckDuckGo/.test(UA);
   const dejaInstallee = () => {
     try { if (navigator.standalone === true) return true; } catch (e) {}
     try { return window.matchMedia('(display-mode: standalone)').matches; } catch (e) { return false; }
   };
   const CLE_INVITATION_FERMEE = 'scriptura_invitation_install_fermee';
   const CLE_INVITATION_VUE = 'scriptura_invitation_install_vue';
+  const CLE_PREMIERE_VISITE = 'scriptura_premiere_visite';
+  // Cet appareil a déjà lancé l'app installée : inutile (et agaçant) de lui
+  // proposer encore l'installation quand il rouvre le site dans le navigateur.
+  const CLE_APP_INSTALLEE = 'scriptura_pwa_installee';
+  // La croix repousse l'invitation de 3 jours ; après 3 refus on n'insiste plus.
+  const REPORT_APRES_FERMETURE_MS = 3 * 24 * 3600 * 1000;
+  const FERMETURES_MAX = 3;
   let delaiInvitationEcoule = false;
 
   function lire(stockage, cle) { try { return window[stockage].getItem(cle); } catch (e) { return null; } }
   function ecrire(stockage, cle, v) { try { window[stockage].setItem(cle, v); } catch (e) {} }
+
+  function memoriserInstallee() { ecrire('localStorage', CLE_APP_INSTALLEE, '1'); }
+  if (dejaInstallee()) memoriserInstallee();
+
+  // Anciennes valeurs : '1' = une fermeture sans date.
+  function lireFermetures() {
+    const brut = lire('localStorage', CLE_INVITATION_FERMEE);
+    if (!brut) return { n: 0, ts: 0 };
+    try { const o = JSON.parse(brut); if (o && typeof o === 'object') return { n: Number(o.n) || 1, ts: Number(o.ts) || 0 }; } catch (e) {}
+    return { n: 1, ts: 0 };
+  }
+  function invitationRepoussee() {
+    const f = lireFermetures();
+    if (f.n >= FERMETURES_MAX) return true;
+    return f.n > 0 && Date.now() - f.ts < REPORT_APRES_FERMETURE_MS;
+  }
 
   function retirerInvitationInstall() {
     const b = document.getElementById('installBanner');
@@ -292,31 +328,43 @@
   // on montre le guide même s'il avait fermé l'invitation automatique.
   function proposerInstallation(demande) {
     if (document.getElementById('installBanner') || dejaInstallee()) return;
-    if (!modeIOS && !(estAndroid && installPrompt)) return;
+    if (!modeIOS && !modeAndroid) return;
     if (!demande) {
-      if (lire('localStorage', CLE_INVITATION_FERMEE) || lire('sessionStorage', CLE_INVITATION_VUE)) return;
+      if (lire('localStorage', CLE_APP_INSTALLEE) || invitationRepoussee() || lire('sessionStorage', CLE_INVITATION_VUE)) return;
       // Jamais par-dessus la bannière de mise à jour : on repasse plus tard.
       if (document.getElementById('majBanner')) { setTimeout(() => proposerInstallation(false), 20 * 1000); return; }
       if (document.visibilityState === 'hidden') return;
     }
+    // Chrome Android a validé l'installation : vrai bouton Installer. Sinon
+    // (Samsung Internet, Firefox, Chrome qui n'a pas encore donné son feu vert),
+    // on explique le geste du menu.
+    const natif = modeAndroid && !!installPrompt;
+    // Chrome Android donne son feu vert tout seul (beforeinstallprompt). S'il ne
+    // l'a pas fait, l'app est probablement déjà installée : on ne dit rien, sauf
+    // si le créateur le demande lui-même depuis le menu.
+    if (!demande && modeAndroid && !natif && chromeAndroid) { return; }
     ecrire('sessionStorage', CLE_INVITATION_VUE, '1');
-
     const b = document.createElement('div');
     b.id = 'installBanner';
     b.className = 'maj-banner install-banner';
+    if (!modeIOS && !natif) b.setAttribute('data-manuel', '1');
     b.setAttribute('role', 'status');
     b.setAttribute('aria-live', 'polite');
     const icoPartager = '<svg class="install-banner-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V4"/><path d="M8 8l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v7a1 1 0 0 0 1 1h14a1 1 0 0 0 1-1v-7a1 1 0 0 0-1-1h-1"/></svg>';
     b.innerHTML = modeIOS
       ? '<span class="maj-banner-txt">✦ Installe Scriptura sur ton écran d\'accueil : touche ' + icoPartager + ' Partager, puis « Sur l\'écran d\'accueil ».</span>' +
         '<button type="button" class="maj-banner-close" id="installFermerBtn" aria-label="Fermer">✕</button>'
-      : '<span class="maj-banner-txt">✦ Installe Scriptura sur ton téléphone pour l\'ouvrir en un geste.</span>' +
-        '<button type="button" class="maj-banner-btn" id="installBtn">Installer</button>' +
-        '<button type="button" class="maj-banner-close" id="installFermerBtn" aria-label="Plus tard">✕</button>';
+      : natif
+        ? '<span class="maj-banner-txt">✦ Installe Scriptura sur ton téléphone pour l\'ouvrir en un geste.</span>' +
+          '<button type="button" class="maj-banner-btn" id="installBtn">Installer</button>' +
+          '<button type="button" class="maj-banner-close" id="installFermerBtn" aria-label="Plus tard">✕</button>'
+        : '<span class="maj-banner-txt">✦ Installe Scriptura sur ton téléphone : touche le menu ⋮ du navigateur, puis « Installer l\'application » ou « Ajouter à l\'écran d\'accueil ».</span>' +
+          '<button type="button" class="maj-banner-close" id="installFermerBtn" aria-label="Fermer">✕</button>';
     document.body.appendChild(b);
 
     document.getElementById('installFermerBtn').addEventListener('click', () => {
-      ecrire('localStorage', CLE_INVITATION_FERMEE, '1');
+      const f = lireFermetures();
+      ecrire('localStorage', CLE_INVITATION_FERMEE, JSON.stringify({ n: f.n + 1, ts: Date.now() }));
       b.remove();
     });
     const installer = document.getElementById('installBtn');
@@ -332,8 +380,14 @@
     else montrerBoutons();
   }
 
-  // Délai de lecture avant la bulle (réglable pour les tests).
-  const DELAI_INVITATION_MS = Number(window.SCRIPTURA_DELAI_INVITATION_MS) >= 0 ? Number(window.SCRIPTURA_DELAI_INVITATION_MS) : 30 * 1000;
+  // Délai de lecture avant la bulle (réglable pour les tests). Toute première
+  // visite : l'invitation arrive vite (6 s), c'est le bon moment pour dire
+  // qu'une app existe. Visites suivantes : 30 s, après un temps de lecture.
+  const premiereVisite = !lire('localStorage', CLE_PREMIERE_VISITE);
+  ecrire('localStorage', CLE_PREMIERE_VISITE, String(Date.now()));
+  const DELAI_INVITATION_MS = Number(window.SCRIPTURA_DELAI_INVITATION_MS) >= 0
+    ? Number(window.SCRIPTURA_DELAI_INVITATION_MS)
+    : (premiereVisite ? 6 * 1000 : 30 * 1000);
   window.addEventListener('load', () => setTimeout(() => {
     delaiInvitationEcoule = true;
     proposerInstallation(false);

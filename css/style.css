@@ -4707,6 +4707,18 @@ body.hero-focus .hero-retour::first-letter,
 }
 .maj-banner-close:hover{color:#fff;background:rgba(255,255,255,0.05)}
 
+/* Bannière de mise à jour : en HAUT de l'écran, sous l'encoche des iPhone.
+   L'invitation à installer reste en bas. */
+.maj-banner.maj-banner-haut{
+  bottom:auto;
+  top:calc(12px + env(safe-area-inset-top, 0px));
+  animation-name:majBannerHautIn;
+}
+@keyframes majBannerHautIn{
+  from{opacity:0;transform:translate(-50%,-20px)}
+  to{opacity:1;transform:translate(-50%,0)}
+}
+
 /* ── BOUTON D'INSTALLATION ──────────────────────────────────
    Masqué par défaut. js/pwa.js le passe en display:flex quand
    beforeinstallprompt est capturé (Chrome/Edge Android desktop). */
