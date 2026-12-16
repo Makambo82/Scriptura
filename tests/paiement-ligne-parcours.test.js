@@ -304,7 +304,7 @@ test('chaque marque connue a son fichier de logo (image PNG valide), les variant
   const fs = require('fs'), path = require('path');
   const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'paiement-ligne.js'), 'utf8');
   const marques = JSON.parse(src.match(/_PL_MARQUES = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
-  assert.deepEqual(marques, ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo', 'expresso', 'free']);
+  assert.deepEqual(marques, ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo', 'expresso', 'free', 'wizall', 'togocel']);
   for (const m of [...marques, 'generique']) {
     const f = path.join(__dirname, '..', 'assets', 'operateurs', m + '.png');
     assert.ok(fs.existsSync(f), 'logo manquant : ' + m);
@@ -322,12 +322,12 @@ test('chaque marque connue a son fichier de logo (image PNG valide), les variant
     const rep = await page.evaluate(() => ({
       mtn: _plLogoReseau('mtn_bj'), momo: _plLogoReseau('mtn_ci'), orange: _plLogoReseau('orange_ci'), wave: _plLogoReseau('wave_ci'),
       free: _plLogoReseau('freemoney_sn'), free2: _plLogoReseau('free_sn'), expresso: _plLogoReseau('expresso_sn'),
-      inconnu: _plLogoReseau('wizall_sn'), vide: _plLogoReseau('')
+      wizall: _plLogoReseau('wizall_sn'), togo: _plLogoReseau('togocel_tg'), tmoney: _plLogoReseau('tmoney_tg'), inconnu: _plLogoReseau('coris_bj'), vide: _plLogoReseau('')
     }));
     assert.deepEqual(rep, {
       mtn: 'assets/operateurs/mtn.png', momo: 'assets/operateurs/mtn.png', orange: 'assets/operateurs/orange.png', wave: 'assets/operateurs/wave.png',
       free: 'assets/operateurs/free.png', free2: 'assets/operateurs/free.png', expresso: 'assets/operateurs/expresso.png',
-      inconnu: 'assets/operateurs/generique.png', vide: 'assets/operateurs/generique.png'
+      wizall: 'assets/operateurs/wizall.png', togo: 'assets/operateurs/togocel.png', tmoney: 'assets/operateurs/togocel.png', inconnu: 'assets/operateurs/generique.png', vide: 'assets/operateurs/generique.png'
     });
   } finally { await navigateur.close(); await arreter(); }
 });

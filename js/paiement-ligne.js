@@ -93,10 +93,12 @@ function _plPrixPays(prixFcfa, pays) {
 // wave_ci, freemoney_sn...). Les fichiers sont dans assets/operateurs/ : pour
 // changer un logo, il suffit de remplacer le fichier du même nom. Marque
 // inconnue (nouveau réseau ajouté par SasPay) : pastille générique.
-const _PL_MARQUES = ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo', 'expresso', 'free'];
+const _PL_MARQUES = ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo', 'expresso', 'free', 'wizall', 'togocel'];
 function _plLogoReseau(code) {
   const prefixe = String(code || '').split('_')[0];
-  const marque = _PL_MARQUES.find(m => prefixe === m || (m === 'free' && prefixe === 'freemoney'));
+  // Variantes de code vues chez SasPay ou probables : freemoney_sn, tmoney_tg (T-Money, Togocel).
+  const ALIAS = { freemoney: 'free', tmoney: 'togocel' };
+  const marque = _PL_MARQUES.find(m => (ALIAS[prefixe] || prefixe) === m);
   return 'assets/operateurs/' + (marque || 'generique') + '.png';
 }
 
