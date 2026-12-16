@@ -13,7 +13,7 @@
 //  resource=generations | series | profil | admin-stats | montages-video
 // ═══════════════════════════════════════════════════════════
 
-import { configSaspay, configSaspayUtilisable, reseauxProposes, lireTarifs } from './_lib/saspay.js';
+import { configSaspay, configSaspayUtilisable, reseauxProposes, lireTarifs, lirePays, lireDocumentation } from './_lib/saspay.js';
 import { traiterWebhookSaspay } from './_lib/saspay-webhook.js';
 import { creerPaiement, verifierEtActiver } from './_lib/paiements.js';
 import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, verifierLimiteGenerique, codeAccesRefuse } from './_lib/acces.js';
@@ -686,9 +686,18 @@ async function handleAdminStats(req, res, cfg, body) {
   if (body?.action === 'paiement-reseaux') {
     const utilisable = configSaspayUtilisable();
     if (utilisable.erreur) return res.status(200).json({ ok: false, erreur: utilisable.erreur });
-    const rep = await lireTarifs(utilisable.cfg);
-    if (!rep.ok) return res.status(200).json({ ok: false, erreur: 'saspay_refuse', detail: rep.erreur });
-    return res.status(200).json({ ok: true, texte: JSON.stringify(rep.data, null, 1).slice(0, 12000) });
+    // Trois lectures indépendantes : si l'une échoue, les autres s'affichent.
+    const [pays, tarifs, doc] = await Promise.all([lirePays(utilisable.cfg), lireTarifs(utilisable.cfg), lireDocumentation()]);
+    const bloc = (titre, rep, extraire) => ({ titre, texte: (rep && rep.ok ? JSON.stringify(extraire(rep), null, 1) : 'Indisponible : ' + ((rep && rep.erreur) || 'inconnu')).slice(0, 20000) });
+    const sections = [
+      bloc('Pays et réseaux pris en charge (GET /countries/)', pays, r => r.data),
+      bloc('Réseaux, frais et codes OTP de ton compte (GET /pricing/my-rates/)', tarifs, r => r.data),
+      bloc('Champs du paiement direct (documentation officielle)', doc, r => r.softpay),
+      bloc('Forme de la liste des pays (documentation officielle)', doc, r => r.pays),
+      bloc('Forme des tarifs (documentation officielle)', doc, r => r.tarifs)
+    ];
+    if (!pays.ok && !tarifs.ok && !doc.ok) return res.status(200).json({ ok: false, erreur: 'saspay_refuse', detail: tarifs.erreur });
+    return res.status(200).json({ ok: true, sections, texte: sections.map(s => '## ' + s.titre + '\n' + s.texte).join('\n\n') });
   }
   if (body?.action === 'paiement-creer' || body?.action === 'paiement-statut') {
     const utilisable = configSaspayUtilisable();

@@ -83,7 +83,7 @@ function carteSaspayHTML() {
     <input type="text" class="ctx-input" id="paiementReseau" value="mtn_bj" placeholder="Réseau, ex. mtn_bj" maxlength="30" style="margin-top:8px"/>
     <input type="text" class="ctx-input" id="paiementCodeExistant" placeholder="Code existant (facultatif)" maxlength="30" style="margin-top:8px;text-transform:uppercase"/>
     <button type="button" class="btn-generate" style="margin-top:12px;width:100%" id="paiementBtn" onclick="lancerPaiementSaspay()">Lancer le paiement</button>
-    <button type="button" class="grid-btn" style="margin-top:10px;width:100%" id="paiementReseauxBtn" onclick="voirReseauxPaiement()">Voir les réseaux et les frais</button>
+    <button type="button" class="grid-btn" style="margin-top:10px;width:100%" id="paiementReseauxBtn" onclick="voirReseauxPaiement()">Voir les pays, réseaux et frais</button>
     <div id="paiementResultat" style="display:none;margin-top:12px;border-top:1px solid var(--border-soft);padding-top:12px"></div>
   </div>`;
 }
@@ -106,6 +106,19 @@ function _paiementQteChoisie() {
   return b ? parseInt(b.getAttribute('data-paiement-qte'), 10) || 1 : 1;
 }
 
+let _paiementDernierTexte = '';
+
+function copierReseauxPaiement() {
+  const btn = document.getElementById('paiementCopierBtn');
+  const fin = () => { if (btn) { const t = btn.textContent; btn.textContent = 'Copié'; setTimeout(() => { btn.textContent = t; }, 1800); } };
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(_paiementDernierTexte).then(fin, () => {}); return; }
+  } catch (e) { /* repli : sélection manuelle ci-dessous */ }
+  const z = document.querySelector('#paiementResultat pre');
+  const sel = window.getSelection && window.getSelection();
+  if (z && sel) { const r = document.createRange(); r.selectNodeContents(z); sel.removeAllRanges(); sel.addRange(r); }
+}
+
 // Réseaux (codes à saisir dans « Réseau ») et frais du compte SasPay, tels que
 // SasPay les renvoie : lecture seule.
 async function voirReseauxPaiement() {
@@ -118,8 +131,12 @@ async function voirReseauxPaiement() {
     if (!rep || rep.ok !== true) {
       _paiementAfficher('<div class="error-box" style="display:block">' + _paiementEsc(_paiementMessage(rep)) + '</div>');
     } else {
-      _paiementAfficher('<p class="gen-note">Réponse de SasPay (réseaux, frais, réseaux qui demandent un code OTP) :</p>'
-        + '<pre style="white-space:pre-wrap;word-break:break-word;font-size:0.72rem;max-height:320px;overflow:auto;margin-top:8px;color:var(--text-secondary)">' + _paiementEsc(rep.texte) + '</pre>');
+      _paiementDernierTexte = String(rep.texte || '');
+      const sections = Array.isArray(rep.sections) && rep.sections.length ? rep.sections : [{ titre: 'Réponse de SasPay', texte: rep.texte }];
+      _paiementAfficher('<p class="gen-note">Lecture directe chez SasPay. Touche « Copier tout » pour l\'envoyer :</p>'
+        + '<button type="button" class="grid-btn" style="margin:8px 0;width:100%" id="paiementCopierBtn" onclick="copierReseauxPaiement()">Copier tout</button>'
+        + sections.map(s => '<p class="gen-note" style="margin-top:12px"><strong>' + _paiementEsc(s.titre) + '</strong></p>'
+          + '<pre style="white-space:pre-wrap;word-break:break-word;font-size:0.72rem;max-height:240px;overflow:auto;margin-top:6px;color:var(--text-secondary)">' + _paiementEsc(s.texte) + '</pre>').join(''));
     }
   } catch (e) {
     _paiementAfficher('<div class="error-box" style="display:block">Service indisponible, réessaie.</div>');

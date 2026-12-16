@@ -249,3 +249,62 @@ test('vercel : toujours 12 fonctions au plus (aucun nouveau fichier dans api/)',
   const n = fs.readdirSync(path.join(__dirname, '..', 'api')).filter(f => f.endsWith('.js')).length;
   assert.ok(n <= 12, 'plus de 12 fonctions : Vercel Hobby refuse le déploiement (' + n + ')');
 });
+
+test('lecture de la documentation officielle : les champs du paiement direct sont extraits (références résolues, cycles sans boucle infinie), les exemples écartés', async () => {
+  const { env } = monde();
+  const restaurer = avecEnv(env);
+  const spec = {
+    paths: {
+      '/payments/softpay/': { post: { summary: 'Initier un paiement direct', requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Softpay' } } } } } },
+      '/countries/': { get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Pays' } } } } } } }
+    },
+    components: { schemas: {
+      Softpay: { type: 'object', required: ['amount', 'customer'], properties: { amount: { type: 'string', example: '2500.00' }, customer: { $ref: '#/components/schemas/Client' } } },
+      Client: { type: 'object', required: ['phone'], properties: { phone: { type: 'string' }, email: { type: 'string' }, parent: { $ref: '#/components/schemas/Client' } } },
+      Pays: { type: 'array', items: { type: 'object', properties: { code: { type: 'string' }, networks: { type: 'array' } } } }
+    } }
+  };
+  const fetchOrigine = global.fetch;
+  global.fetch = async (url) => String(url).includes('openapi.json') ? { ok: true, status: 200, json: async () => spec } : fetchOrigine(url);
+  try {
+    const { saspay } = await chargerLibs();
+    const d = await saspay.lireDocumentation();
+    assert.equal(d.ok, true);
+    assert.deepEqual(d.softpay.corps.required, ['amount', 'customer']);
+    assert.deepEqual(d.softpay.corps.properties.customer.required, ['phone'], 'la référence au schéma Client est résolue');
+    assert.ok(!('example' in d.softpay.corps.properties.amount), 'les exemples sont écartés');
+    assert.deepEqual(d.softpay.corps.properties.customer.properties.parent, { $ref: '#/components/schemas/Client' }, 'une référence circulaire s\'arrête proprement');
+    assert.equal(d.pays.type, 'array');
+
+    global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
+    const ko = await saspay.lireDocumentation();
+    assert.equal(ko.ok, false);
+    assert.match(ko.erreur, /404/);
+    global.fetch = async () => { throw new Error('réseau'); };
+    assert.equal((await saspay.lireDocumentation()).ok, false);
+  } finally { global.fetch = fetchOrigine; restaurer(); }
+});
+
+test('« Voir les pays, réseaux et frais » : trois lectures indépendantes, si l\'une échoue les autres s\'affichent, aucune clé renvoyée', async () => {
+  const { env } = monde();
+  const restaurer = avecEnv(env);
+  const fetchBase = global.fetch;
+  global.fetch = async (url, opts) => {
+    const u = String(url);
+    if (u.endsWith('/countries/')) return { ok: true, status: 200, json: async () => ({ success: true, data: [{ code: 'BJ', networks: ['mtn_bj'] }] }) };
+    if (u.endsWith('/pricing/my-rates/')) return { ok: false, status: 403, json: async () => ({ success: false, error: { message: 'Compte non vérifié' } }) };
+    if (u.includes('openapi.json')) return { ok: true, status: 200, json: async () => ({ paths: {} }) };
+    return fetchBase(url, opts);
+  };
+  try {
+    const { default: handler } = await import('../api/data.js?t=' + Date.now());
+    const res = creerRes();
+    await handler({ method: 'POST', headers: {}, query: {}, body: { resource: 'admin-stats', action: 'paiement-reseaux', code_acces: 'ADMIN-TEST' } }, res);
+    assert.equal(res.corpsRecu.ok, true);
+    const s = res.corpsRecu.sections;
+    assert.equal(s.length, 5);
+    assert.match(s[0].texte, /mtn_bj/, 'les pays s\'affichent');
+    assert.match(s[1].texte, /Indisponible : Compte non vérifié/, 'le refus des tarifs est dit, sans empêcher le reste');
+    assert.ok(!JSON.stringify(res.corpsRecu).includes('sk_test'));
+  } finally { global.fetch = fetchBase; restaurer(); }
+});

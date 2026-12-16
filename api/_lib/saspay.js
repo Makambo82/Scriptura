@@ -196,6 +196,71 @@ async function verifierPaiement(cfg, id) {
   };
 }
 
+// Pays et réseaux pris en charge (public, sans clé). Forme exacte non garantie :
+// renvoyée telle quelle.
+async function lirePays(cfg) {
+  const rep = await appeler(cfg, 'GET', CHEMINS.pays);
+  if (!rep.ok) return rep;
+  return { ok: true, data: rep.data };
+}
+
+// ───────── Lecture de la spécification officielle (OpenAPI) ─────────
+// Pour concevoir l'intégration sans deviner, on lit les champs EXACTS décrits
+// par SasPay (obligatoires ou non) dans sa spécification publique.
+const DOC_URL_DEFAUT = 'https://docs.saspay.me/api-reference/openapi.json';
+
+function resoudreRef(spec, noeud, profondeur, vus) {
+  if (!noeud || typeof noeud !== 'object' || profondeur > 6) return noeud;
+  if (Array.isArray(noeud)) return noeud.map(n => resoudreRef(spec, n, profondeur + 1, vus));
+  if (typeof noeud.$ref === 'string' && noeud.$ref.startsWith('#/')) {
+    if (vus.has(noeud.$ref)) return { $ref: noeud.$ref };
+    const suite = new Set(vus); suite.add(noeud.$ref);
+    let cible = spec;
+    for (const part of noeud.$ref.slice(2).split('/')) cible = cible && cible[part.replace(/~1/g, '/').replace(/~0/g, '~')];
+    return resoudreRef(spec, cible, profondeur + 1, suite);
+  }
+  const sortie = {};
+  for (const k of Object.keys(noeud)) {
+    if (k === 'example' || k === 'examples' || k === 'x-codeSamples') continue;
+    sortie[k] = resoudreRef(spec, noeud[k], profondeur + 1, vus);
+  }
+  return sortie;
+}
+
+function schemaCorps(spec, chemin, methode) {
+  const op = spec && spec.paths && spec.paths[chemin] && spec.paths[chemin][methode];
+  if (!op) return null;
+  const rc = op.requestBody && op.requestBody.content;
+  const json = rc && (rc['application/json'] || rc[Object.keys(rc)[0]]);
+  return { resume: op.summary || op.description || null, corps: json ? resoudreRef(spec, json.schema, 0, new Set()) : null };
+}
+function schemaReponse(spec, chemin, methode) {
+  const op = spec && spec.paths && spec.paths[chemin] && spec.paths[chemin][methode];
+  const r = op && op.responses && (op.responses['200'] || op.responses['201']);
+  const json = r && r.content && (r.content['application/json'] || r.content[Object.keys(r.content)[0]]);
+  return json ? resoudreRef(spec, json.schema, 0, new Set()) : null;
+}
+
+// { ok, softpay, pays, tarifs } ou { ok:false, erreur }
+async function lireDocumentation() {
+  const url = (process.env.SASPAY_DOC_URL || DOC_URL_DEFAUT).trim();
+  const ctrl = new AbortController();
+  const minuteur = setTimeout(() => ctrl.abort(), DELAI_MS);
+  try {
+    const r = await fetch(url, { signal: ctrl.signal });
+    if (!r.ok) return { ok: false, erreur: 'documentation illisible (HTTP ' + r.status + ')' };
+    const spec = await r.json();
+    return {
+      ok: true,
+      softpay: schemaCorps(spec, CHEMINS.softpay, 'post'),
+      pays: schemaReponse(spec, CHEMINS.pays, 'get'),
+      tarifs: schemaReponse(spec, CHEMINS.tarifs, 'get')
+    };
+  } catch (e) {
+    return { ok: false, erreur: 'documentation injoignable' };
+  } finally { clearTimeout(minuteur); }
+}
+
 // Lecture seule des réseaux et des frais du compte (authentifié), et des pays
 // (public). Renvoie les données brutes de SasPay, bornées en taille : leur
 // forme exacte n'est pas garantie, on les affiche telles quelles.
@@ -213,6 +278,8 @@ export {
   creerPaiementSoftpay,
   verifierPaiement,
   lireTarifs,
+  lirePays,
+  lireDocumentation,
   normaliserStatut,
   normaliserTelephone,
   formaterMontant,
