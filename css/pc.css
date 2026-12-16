@@ -1,0 +1,177 @@
+/* ═══════════════════════════════════════════════════════════════════════
+   VERSION ORDINATEUR (écrans de 1100 px et plus)
+
+   Avant, l'ordinateur recevait la mise en page du téléphone, simplement
+   centrée : une colonne étroite au milieu d'un grand écran vide, un menu à
+   ouvrir par un bouton, un accueil étiré. Ici, un vrai poste de travail :
+
+     - menu latéral PERMANENT à gauche (logo, compte, tous les modes, l'écran
+       ouvert est surligné) ; plus de bouton burger, plus de bouton « + » ;
+     - barre du haut allégée, avec le titre de l'écran en cours ;
+     - accueil en deux colonnes : le message à gauche, TOUS les modes à droite,
+       visibles tout de suite (plus d'étape « Commence » à cliquer) ;
+     - écrans plus larges, cartes en grille, survols et focus clavier.
+
+   TOUT est dans la requête de médias ci-dessous : sous 1100 px (téléphone,
+   tablette, fenêtre étroite) RIEN de ce fichier ne s'applique, le mobile est
+   strictement inchangé. Chargé après css/style.css pour primer à
+   spécificité égale.
+   ═══════════════════════════════════════════════════════════════════════ */
+
+/* Éléments propres à l'ordinateur : invisibles partout ailleurs. */
+.sidebar-modes,.pc-titre{display:none}
+
+@media (min-width:1100px){
+  :root{--rail:268px}
+
+  /* ── Cadre : le menu occupe la gauche, tout le reste se décale ── */
+  body{padding-left:var(--rail)}
+  nav{left:var(--rail);padding:14px 40px}
+  nav .logo,.menu-toggle,.sidebar-close,.sidebar-overlay{display:none !important}
+
+  .sidebar{
+    transform:none;transition:none;visibility:visible;
+    width:var(--rail);max-width:none;
+    padding:22px 14px 16px;box-shadow:none;
+    overflow-y:auto;overscroll-behavior:contain;
+    background:linear-gradient(180deg,#232326 0%,#1e1e20 100%);
+  }
+  .sidebar::-webkit-scrollbar{width:6px}
+  .sidebar::-webkit-scrollbar-thumb{background:rgba(255,255,255,.12);border-radius:3px;opacity:1}
+  .sidebar-header{margin-bottom:20px;padding:0 6px}
+  .sidebar-logo{font-size:1.15rem;cursor:pointer}
+  .sidebar-compte{margin-bottom:14px}
+
+  .sidebar-modes{display:flex;flex-direction:column;gap:2px}
+  .rail-titre{
+    font-family:'Poppins',sans-serif;font-size:0.62rem;letter-spacing:0.2em;text-transform:uppercase;
+    color:rgba(255,255,255,.38);padding:12px 12px 6px;
+  }
+  .rail-item,.sidebar-item{
+    position:relative;display:flex;align-items:center;gap:12px;width:100%;
+    background:transparent;border:none;border-radius:10px;text-align:left;cursor:pointer;
+    color:rgba(255,255,255,.82);font-family:'Poppins',sans-serif;font-size:0.88rem;
+    padding:9px 12px;text-decoration:none;
+    transition:background .15s,color .15s;
+  }
+  .rail-ico{width:20px;height:20px;flex:0 0 20px;color:var(--gold-light);opacity:.9}
+  .rail-item:hover,.sidebar-item:hover{background:rgba(255,255,255,.06);color:#fff}
+  .rail-item:focus-visible,.sidebar-item:focus-visible{outline:2px solid var(--gold);outline-offset:-2px}
+  /* Écran ouvert : fond doré léger et barre à gauche, comme les outils de travail. */
+  .rail-item.actif,.sidebar-item.actif{background:rgba(250,148,16,.12);color:#fff}
+  .rail-item.actif::before,.sidebar-item.actif::before{
+    content:'';position:absolute;left:0;top:8px;bottom:8px;width:3px;border-radius:0 3px 3px 0;background:var(--gold);
+  }
+  .rail-item.actif .rail-ico{color:var(--gold2,#FDB71E);opacity:1}
+  .sidebar-item{font-size:0.88rem}
+  .sidebar-nav{gap:2px;flex:0 0 auto}
+  .sidebar-logout{margin-top:auto;padding-top:10px}
+  .sidebar-footer{padding:14px 12px 0}
+
+  /* ── Barre du haut : le titre de l'écran à gauche, les actions à droite ── */
+  .pc-titre{
+    display:block;font-family:'Poppins',sans-serif;font-size:0.95rem;font-weight:500;
+    color:rgba(255,255,255,.9);letter-spacing:.01em;
+  }
+  .pc-titre small{font-size:.72rem;font-weight:400;color:rgba(255,255,255,.45);margin-left:10px;letter-spacing:.04em}
+
+  /* Le bouton « + » et son panneau doublonnent le menu permanent. */
+  #creerBtn,.creer-fond,.creer-panneau,body.creer-visible::after{display:none !important}
+
+  /* Éléments flottants : centrés sur la zone de contenu, plus sur l'écran. */
+  .history-toolbar.flottant,.regen-toast{left:calc(50% + var(--rail) / 2)}
+  .social-notif{left:calc(var(--rail) + 24px)}
+
+  /* ── Accueil : deux colonnes ── */
+  .hero{
+    display:grid;grid-template-columns:minmax(0,1fr) minmax(0,610px);
+    column-gap:56px;align-content:center;justify-items:start;text-align:left;
+    min-height:calc(100vh - 56px);
+    padding:72px max(40px,calc((100% - 1240px) / 2)) 56px;
+  }
+  .hero > *:not(#heroModes):not(.hero-bg):not(.hero-grid){grid-column:1}
+  .hero-retour,.hero-rule,.hero-focus-title,.hero-focus-rule,#heroCta{display:none !important}
+  .hero-logo-badge{margin:0 0 18px;width:68px;height:68px;border-radius:19px}
+  .hero-eyebrow{margin-bottom:18px}
+  .hero h1{font-size:clamp(2.4rem,3.4vw,3.8rem);max-width:560px;margin-bottom:22px}
+  .hero-sub{max-width:480px;font-size:1rem;line-height:1.8;margin-bottom:26px}
+  .hero .gen-counter{max-width:420px;margin-left:0 !important;margin-right:auto}
+  #accueilPremium{margin-left:0 !important}
+  .hero-modes-hint{text-align:left;max-width:520px;margin:6px 0 0}
+  #heroModes{
+    grid-column:2;grid-row:1 / span 9;align-self:center;
+    display:grid !important;grid-template-columns:1fr 1fr;gap:14px;max-width:none;width:100%;
+  }
+  .hero-mode-btn{min-height:104px}
+}
+
+@media (min-width:1100px){
+  /* ── Écrans de travail : plus larges qu'un téléphone, jamais étirés ──
+     Les largeurs d'origine (560 à 780 px) sont posées en ligne dans le HTML,
+     d'où le !important. Les écrans déjà pensés pour le large (montage, 1040
+     px) gardent leur propre largeur : on n'agrandit que les étroits. */
+  section[id$="Flow"] > .ideas-container,
+  section[id$="Flow"] > .ds-wrap,
+  #flow{max-width:860px !important}
+  #historyFlow > .ideas-container,#adminFlow > .ideas-container{max-width:1000px !important}
+  #flow{padding-left:12px;padding-right:12px}
+
+  /* « ← Retour » : une vraie cible de clic sur ordinateur. */
+  .btn-back{
+    font-size:.82rem;padding:8px 14px 8px 10px;border-radius:8px;
+    transition:background .15s,color .15s;
+  }
+  .btn-back:hover{background:rgba(255,255,255,.06);color:#fff}
+}
+
+@media (min-width:1100px){
+  /* ── Pages marketing de l'accueil : plus larges, en colonnes ── */
+  .how,.why,.example{max-width:1120px}
+  .about{max-width:1040px}
+  .pricing{max-width:980px}
+  .faq{max-width:900px}
+
+  /* « En pratique » : les deux démonstrations côte à côte. */
+  .example{display:grid;grid-template-columns:1fr 1fr;column-gap:48px;justify-items:center}
+  .example > :nth-child(-n+3),.example > :nth-child(n+8){grid-column:1 / -1}
+  .example > :nth-child(4),.example > :nth-child(5){grid-column:1}
+  .example > :nth-child(6),.example > :nth-child(7){grid-column:2}
+  .example-video-wrap{max-width:300px;width:100%}
+
+  /* « Services annexes » : trois cartes sur une ligne au lieu d'une pile. */
+  .how:has(> .hero-mode-btn){
+    display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;align-items:stretch;
+  }
+  .how:has(> .hero-mode-btn) > :not(.hero-mode-btn){grid-column:1 / -1}
+  .how:has(> .hero-mode-btn) > .hero-mode-btn{max-width:none !important;margin:8px 0 0 !important}
+}
+
+@media (min-width:1100px){
+  /* Barre de défilement de la page : visible et saisissable à la souris (3 px sur mobile). */
+  html{scrollbar-width:thin;scrollbar-color:rgba(250,148,16,.5) transparent}
+  ::-webkit-scrollbar{width:10px;height:10px}
+  ::-webkit-scrollbar-track{background:transparent}
+  ::-webkit-scrollbar-thumb{background:rgba(250,148,16,.45);border-radius:6px;border:2px solid transparent;background-clip:padding-box;opacity:1}
+  ::-webkit-scrollbar-thumb:hover{background:rgba(250,148,16,.75);background-clip:padding-box}
+  /* Navigation au clavier : un repère net sur tout ce qui se clique. */
+  button:focus-visible,a:focus-visible,summary:focus-visible,input:focus-visible,textarea:focus-visible{
+    outline:2px solid var(--gold);outline-offset:2px;
+  }
+}
+
+/* Fenêtre « petit ordinateur » (1100 à 1279 px) : une fois le menu déduit il ne
+   reste que 830 à 1010 px, trop peu pour deux colonnes. Le message d'abord, les
+   modes juste dessous, toujours visibles. */
+@media (min-width:1100px) and (max-width:1279px){
+  .hero{grid-template-columns:minmax(0,1fr);padding-top:92px}
+  #heroModes{grid-column:1;grid-row:auto;margin-top:18px}
+  .hero h1{max-width:none}
+  .hero-sub{max-width:620px}
+}
+/* Grand écran : on ne laisse pas le contenu se perdre dans la largeur. */
+@media (min-width:1700px){
+  :root{--rail:288px}
+  .hero{padding-left:max(40px,calc((100% - 1380px) / 2));padding-right:max(40px,calc((100% - 1380px) / 2))}
+  .hero h1{font-size:clamp(2.4rem,3vw,4rem)}
+  #heroModes{gap:18px}
+}

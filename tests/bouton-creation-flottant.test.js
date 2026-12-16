@@ -706,6 +706,22 @@ test('le panneau occupe toute la page sous l\'en-tête, quelle que soit la taill
       await connecterAbonne(page, { code: 'HAUT' + largeur + hauteur + Math.round(Math.random() * 1e5), plan: 'creator' });
       await page.waitForTimeout(300);
       await ouvrirEcran(page, 'historyFlow');
+      if (largeur >= 1100) {
+        // Ordinateur : le menu latéral PERMANENT donne déjà tous les modes, le
+        // bouton « + » et son panneau n'ont plus lieu d'être (css/pc.css).
+        const bureau = await page.evaluate(() => ({
+          bouton: getComputedStyle(document.getElementById('creerBtn')).display,
+          panneau: getComputedStyle(document.getElementById('creerPanneau')).display,
+          modes: document.querySelectorAll('#sidebarModes .rail-item').length,
+          menuVisible: document.getElementById('sidebar').getBoundingClientRect().left === 0
+        }));
+        assert.equal(bureau.bouton, 'none', '(bureau) pas de bouton « + » : le menu est permanent');
+        assert.equal(bureau.panneau, 'none');
+        assert.ok(bureau.modes >= 10 && bureau.menuVisible, '(bureau) le menu latéral affiche tous les modes en permanence');
+        assert.deepEqual(erreursJs, [], '(bureau) aucune erreur JS');
+        await page.close();
+        continue;
+      }
       await attendreBouton(page, true);
       await page.evaluate(() => document.getElementById('creerBtn').click());
       await page.waitForFunction(() => document.getElementById('creerPanneau').classList.contains('ouvert'), null, { timeout: 8000 });
