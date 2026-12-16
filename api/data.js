@@ -695,7 +695,7 @@ async function handleAdminStats(req, res, cfg, body) {
       let titre, rep, extraire;
       if (partie === 'pays') { titre = 'Pays et réseaux pris en charge (GET /countries/)'; rep = await lirePays(utilisable.cfg); extraire = r => r.data; }
       else if (partie === 'tarifs') { titre = 'Réseaux, frais et codes OTP de ton compte (GET /pricing/my-rates/)'; rep = await lireTarifs(utilisable.cfg); extraire = r => r.data; }
-      else if (partie === 'doc') { titre = 'Champs du paiement direct (documentation officielle)'; rep = await lireDocumentation(); extraire = r => ({ paiement_direct: r.softpay, forme_pays: r.pays, forme_tarifs: r.tarifs }); }
+      else if (partie === 'doc') { titre = 'Champs du paiement direct et du code SMS (documentation officielle)'; rep = await lireDocumentation(); extraire = r => ({ paiement_direct: r.softpay, reponse_a_la_creation: r.reponseCreation, reponse_a_la_verification: r.reponseVerification, confirmation_du_code_sms: r.confirmerOtp, forme_pays: r.pays, forme_tarifs: r.tarifs }); }
       else return res.status(400).json({ ok: false, erreur: 'partie_inconnue' });
       const texte = rep.ok ? JSON.stringify(extraire(rep), null, 1) : 'Indisponible : ' + (rep.erreur || 'inconnu');
       return res.status(200).json({ ok: true, section: { titre, texte: texte.slice(0, 30000), tronque: texte.length > 30000 } });

@@ -256,7 +256,9 @@ test('lecture de la documentation officielle : les champs du paiement direct son
   const spec = {
     paths: {
       '/payments/softpay/': { post: { summary: 'Initier un paiement direct', requestBody: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Softpay' } } } } } },
-      '/countries/': { get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Pays' } } } } } } }
+      '/countries/': { get: { responses: { 200: { content: { 'application/json': { schema: { $ref: '#/components/schemas/Pays' } } } } } } },
+      '/payments/{payment_id}/confirm-otp/': { post: { summary: 'Confirmer le code SMS', requestBody: { content: { 'application/json': { schema: { type: 'object', required: ['otp'], properties: { otp: { type: 'string' } } } } } }, responses: { 200: { content: { 'application/json': { schema: { type: 'object', properties: { status: { type: 'string' } } } } } } } } },
+      '/payments/{payment_id}/verify/': { get: { responses: { 200: { content: { 'application/json': { schema: { type: 'object', properties: { status: { type: 'string', enum: ['PENDING', 'SUCCESS', 'FAILED'] } } } } } } } } }
     },
     components: { schemas: {
       Softpay: { type: 'object', required: ['amount', 'customer'], properties: { amount: { type: 'string', example: '2500.00' }, customer: { $ref: '#/components/schemas/Client' } } },
@@ -275,6 +277,11 @@ test('lecture de la documentation officielle : les champs du paiement direct son
     assert.ok(!('example' in d.softpay.corps.properties.amount), 'les exemples sont écartés');
     assert.deepEqual(d.softpay.corps.properties.customer.properties.parent, { $ref: '#/components/schemas/Client' }, 'une référence circulaire s\'arrête proprement');
     assert.equal(d.pays.type, 'array');
+    // Étape du code SMS : requête et réponse de confirm-otp, trouvées malgré le nom du paramètre.
+    assert.equal(d.confirmerOtp.chemin, '/payments/{payment_id}/confirm-otp/');
+    assert.deepEqual(d.confirmerOtp.requete.corps.required, ['otp']);
+    assert.equal(d.confirmerOtp.reponse.properties.status.type, 'string');
+    assert.deepEqual(d.reponseVerification.properties.status.enum, ['PENDING', 'SUCCESS', 'FAILED']);
 
     global.fetch = async () => ({ ok: false, status: 404, json: async () => ({}) });
     const ko = await saspay.lireDocumentation();

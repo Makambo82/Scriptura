@@ -240,11 +240,20 @@ async function lireDocumentation() {
     const r = await fetch(url, { signal: ctrl.signal });
     if (!r.ok) return { ok: false, erreur: 'documentation illisible (HTTP ' + r.status + ')' };
     const spec = await r.json();
+    // Étape « code reçu par SMS APRÈS la demande de paiement » (Wizall Sénégal, Coris
+    // Bénin) : on cherche l'opération confirm-otp dans la spécification, quel que
+    // soit le nom exact du paramètre d'identifiant dans son chemin.
+    const chemins = (spec && spec.paths) || {};
+    const cheminOtp = Object.keys(chemins).find(c => /confirm-otp/.test(c));
+    const cheminVerif = Object.keys(chemins).find(c => /\/payments\/\{[^}]+\}\/verify\/?$/.test(c));
     return {
       ok: true,
       softpay: schemaCorps(spec, CHEMINS.softpay, 'post'),
       pays: schemaReponse(spec, CHEMINS.pays, 'get'),
-      tarifs: schemaReponse(spec, CHEMINS.tarifs, 'get')
+      tarifs: schemaReponse(spec, CHEMINS.tarifs, 'get'),
+      reponseCreation: schemaReponse(spec, CHEMINS.softpay, 'post'),
+      confirmerOtp: cheminOtp ? { chemin: cheminOtp, requete: schemaCorps(spec, cheminOtp, 'post'), reponse: schemaReponse(spec, cheminOtp, 'post') } : null,
+      reponseVerification: cheminVerif ? schemaReponse(spec, cheminVerif, 'get') : null
     };
   } catch (e) {
     return { ok: false, erreur: 'documentation injoignable' };
