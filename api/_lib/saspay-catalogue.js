@@ -41,7 +41,9 @@ function tauxConfigures() {
   for (const part of String(process.env.SASPAY_TAUX || '').split(',')) {
     const [devise, valeur] = part.split(':').map(x => (x || '').trim());
     const t = parseFloat(valeur);
-    if (/^[A-Z]{3}$/.test(devise || '') && t > 0 && isFinite(t)) sortie[devise] = t;
+    // Taux >= 1 seulement (1 FCFA vaut au moins 1 unité : GNF, CDF...). Une devise forte
+    // (USD, EUR) donnerait des prix à virgule, que la base et l'arrondi ne gèrent pas.
+    if (/^[A-Z]{3}$/.test(devise || '') && t >= 1 && isFinite(t)) sortie[devise] = t;
   }
   return sortie;
 }

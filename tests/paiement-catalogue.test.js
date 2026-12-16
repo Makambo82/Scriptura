@@ -59,15 +59,15 @@ test('OTP : seuls Orange (CI, Burkina) l\'exigent, avec la consigne de SasPay ; 
 
 test('autre monnaie : la Guinée n\'est proposée qu\'avec un taux (SASPAY_TAUX), prix arrondi à la centaine', async () => {
   const { construireCatalogue, prixEnDevise, tauxConfigures } = await charger();
-  const restaurer = avecEnv({ SASPAY_TAUX: 'GNF:15, XXX, usd:2, KES:abc, CDF:-3' });
+  const restaurer = avecEnv({ SASPAY_TAUX: 'GNF:15.5, XXX, usd:2, KES:abc, CDF:-3, USD:0.0016' });
   try {
-    assert.deepEqual(tauxConfigures(), { GNF: 15 }, 'seules les entrées valides (devise en majuscules, taux positif) comptent');
+    assert.deepEqual(tauxConfigures(), { GNF: 15.5 }, 'seules les entrées valides comptent ; un taux inférieur à 1 (USD) est refusé : il donnerait des prix à virgule');
     const c = construireCatalogue(LIGNES, { exclus: new Set(), taux: tauxConfigures() });
     const gn = c.find(p => p.code === 'GN');
     assert.ok(gn, 'Guinée proposée avec son taux');
     assert.equal(gn.devise, 'GNF');
-    assert.equal(prixEnDevise(6000, gn), 90000);
-    assert.equal(prixEnDevise(2500, gn), 37500);
+    assert.equal(prixEnDevise(6000, gn), 93000);
+    assert.equal(prixEnDevise(2500, gn), 38800);
     assert.equal(prixEnDevise(6000, { devise: 'XOF', taux: 1 }), 6000);
     assert.equal(prixEnDevise(6000, { devise: 'XAF', taux: 1 }), 6000);
     assert.equal(prixEnDevise(6000, { devise: 'GNF' }), null, 'pas de taux, pas de prix');
