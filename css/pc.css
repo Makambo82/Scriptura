@@ -201,3 +201,41 @@
   #outputList > :not(.out-card),#storyOutput > :not(.out-card),
   #outputList > .out-card[data-large="1"],#storyOutput > .out-card[data-large="1"]{grid-column:1 / -1}
 }
+
+/* ═══ Série, diagnostic et carrousel : résultats en colonnes (ordinateur) ═══ */
+@media (min-width:1100px){
+  /* La zone de travail s'élargit quand un résultat est affiché. */
+  #serieFlow:has(#serieDetail[style*="block"]),
+  #diagSommaireFlow:has(#diagSommaireResults[style*="block"]),
+  #carrouselFlow:has(#carrouselResults[style*="block"]){max-width:1140px !important}
+  #diagSommaireFlow:has(#diagSommaireResults[style*="block"]) > .ideas-container,
+  #diagSommaireFlow:has(#diagSommaireResults[style*="block"]) > .ds-wrap,
+  #serieFlow:has(#serieDetail[style*="block"]) > .ideas-container{max-width:none !important}
+
+  /* ── Série : les épisodes côte à côte ── */
+  #serieDetail[style*="block"]{
+    display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 22px;align-items:start;
+  }
+  #serieDetail > :not(.serie-episode){grid-column:1 / -1}
+  #serieDetail > .serie-episode{margin:0}
+
+  /* ── Diagnostic : tableau de bord ──
+     Identité en tête, puis le score à gauche et ses cinq mesures à droite, puis
+     les analyses (évolution, profil, niche, vidéos...) en deux colonnes. */
+  #diagSommaireResults[style*="block"]{
+    display:grid !important;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 22px;align-items:start;
+  }
+  #diagSommaireResults > *{margin-top:0;margin-bottom:0}
+  #diagSommaireResults > [id],
+  #diagSommaireResults > .ds-identite-card,
+  #diagSommaireResults > .ds-sante-row,
+  #diagSommaireResults > .sb-actions-fin,
+  #diagSommaireResults > .ds-alt,
+  #diagSommaireResults > button{grid-column:1 / -1}
+  #diagSommaireResults > .ds-score-card{grid-column:1;grid-row:2;align-self:stretch}
+  #diagSommaireResults > .ds-dims-grid{grid-column:2;grid-row:2;align-self:stretch;grid-template-columns:1fr 1fr}
+
+  /* ── Carrousel : les slides par deux ── */
+  .car-slides{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:18px 22px;align-items:start}
+  .car-slides > *{margin:0}
+}
