@@ -232,15 +232,16 @@ test('api/data.js : « voir les réseaux et les frais » est réservé au fondat
   };
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
-    const lancer = async (code) => {
+    const lancer = async (code, partie) => {
       const res = reponse();
-      await handler({ method: 'POST', headers: {}, query: {}, body: { resource: 'admin-stats', action: 'paiement-reseaux', code_acces: code } }, res);
+      await handler({ method: 'POST', headers: {}, query: {}, body: { resource: 'admin-stats', action: 'paiement-reseaux', partie, code_acces: code } }, res);
       return res;
     };
-    assert.equal((await lancer('PAS-ADMIN')).code, 403);
-    const ok = await lancer('ADMIN-TEST');
+    assert.equal((await lancer('PAS-ADMIN', 'tarifs')).code, 403);
+    const ok = await lancer('ADMIN-TEST', 'tarifs');
     assert.equal(ok.code, 200);
-    assert.match(ok.corps.texte, /mtn_bj/);
+    assert.match(ok.corps.section.texte, /mtn_bj/);
+    assert.equal((await lancer('ADMIN-TEST', 'nimporte')).code, 400, 'partie inconnue refusée');
     assert.ok(!JSON.stringify(ok.corps).includes('sk_test'));
   } finally { global.fetch = fetchBase; restaurer(); }
 });

@@ -684,20 +684,23 @@ async function handleAdminStats(req, res, cfg, body) {
   // Réseaux et frais du compte SasPay (GET /pricing/my-rates/), tels que
   // SasPay les renvoie, bornés en taille. Lecture seule, aucune clé renvoyée.
   if (body?.action === 'paiement-reseaux') {
-    const utilisable = configSaspayUtilisable();
-    if (utilisable.erreur) return res.status(200).json({ ok: false, erreur: utilisable.erreur });
-    // Trois lectures indépendantes : si l'une échoue, les autres s'affichent.
-    const [pays, tarifs, doc] = await Promise.all([lirePays(utilisable.cfg), lireTarifs(utilisable.cfg), lireDocumentation()]);
-    const bloc = (titre, rep, extraire) => ({ titre, texte: (rep && rep.ok ? JSON.stringify(extraire(rep), null, 1) : 'Indisponible : ' + ((rep && rep.erreur) || 'inconnu')).slice(0, 20000) });
-    const sections = [
-      bloc('Pays et réseaux pris en charge (GET /countries/)', pays, r => r.data),
-      bloc('Réseaux, frais et codes OTP de ton compte (GET /pricing/my-rates/)', tarifs, r => r.data),
-      bloc('Champs du paiement direct (documentation officielle)', doc, r => r.softpay),
-      bloc('Forme de la liste des pays (documentation officielle)', doc, r => r.pays),
-      bloc('Forme des tarifs (documentation officielle)', doc, r => r.tarifs)
-    ];
-    if (!pays.ok && !tarifs.ok && !doc.ok) return res.status(200).json({ ok: false, erreur: 'saspay_refuse', detail: tarifs.erreur });
-    return res.status(200).json({ ok: true, sections, texte: sections.map(s => '## ' + s.titre + '\n' + s.texte).join('\n\n') });
+    // Une lecture à la fois (partie = pays | tarifs | doc), appelées séparément
+    // par la carte : une réponse lente ou en échec n'empêche jamais les autres
+    // de s'afficher, et aucune ne peut dépasser le délai de la fonction.
+    try {
+      const utilisable = configSaspayUtilisable();
+      if (utilisable.erreur) return res.status(200).json({ ok: false, erreur: utilisable.erreur });
+      const partie = String(body.partie || '');
+      let titre, rep, extraire;
+      if (partie === 'pays') { titre = 'Pays et réseaux pris en charge (GET /countries/)'; rep = await lirePays(utilisable.cfg); extraire = r => r.data; }
+      else if (partie === 'tarifs') { titre = 'Réseaux, frais et codes OTP de ton compte (GET /pricing/my-rates/)'; rep = await lireTarifs(utilisable.cfg); extraire = r => r.data; }
+      else if (partie === 'doc') { titre = 'Champs du paiement direct (documentation officielle)'; rep = await lireDocumentation(); extraire = r => ({ paiement_direct: r.softpay, forme_pays: r.pays, forme_tarifs: r.tarifs }); }
+      else return res.status(400).json({ ok: false, erreur: 'partie_inconnue' });
+      const texte = rep.ok ? JSON.stringify(extraire(rep), null, 1) : 'Indisponible : ' + (rep.erreur || 'inconnu');
+      return res.status(200).json({ ok: true, section: { titre, texte: texte.slice(0, 30000), tronque: texte.length > 30000 } });
+    } catch (e) {
+      return res.status(200).json({ ok: false, erreur: 'indisponible', detail: String((e && e.message) || e).slice(0, 160) });
+    }
   }
   if (body?.action === 'paiement-creer' || body?.action === 'paiement-statut') {
     const utilisable = configSaspayUtilisable();

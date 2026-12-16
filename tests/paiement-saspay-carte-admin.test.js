@@ -134,24 +134,35 @@ test('paiement coupé par l\'interrupteur : badge « coupé », consigne claire,
   } finally { await navigateur.close(); await arreter(); }
 });
 
-test('« Voir les réseaux et les frais » affiche la réponse de SasPay sans l\'interpréter, échappée ; une erreur reste lisible', async () => {
+test('« Voir les pays, réseaux et frais » : trois lectures qui s\'affichent chacune, texte échappé, une panne dite avec son code HTTP, bouton libéré', async () => {
   const { baseUrl, arreter } = await demarrerServeur();
   const navigateur = await lancerNavigateur();
   try {
-    let ok = true;
+    let tour = 0;
     const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (body) => {
       if (body.resource !== 'admin-stats' || body.action !== 'paiement-reseaux') return undefined;
-      return ok ? { ok: true, texte: '{"networks":[{"code":"mtn_bj","note":"<img src=x onerror=window.__xss=1>"}]}' }
-        : { ok: false, erreur: 'saspay_refuse', detail: 'Compte suspendu.' };
+      if (body.partie === 'pays') return { ok: true, section: { titre: 'Pays et réseaux', texte: '{"networks":[{"code":"mtn_bj","note":"<img src=x onerror=window.__xss=1>"}]}' } };
+      if (body.partie === 'tarifs') return tour === 0 ? { ok: false, erreur: 'saspay_refuse', detail: 'Compte suspendu.' } : { ok: true, section: { titre: 'Tarifs', texte: '{"frais":"1.5%"}' } };
+      return { ok: true, section: { titre: 'Champs du paiement', texte: '{"required":["amount"]}', tronque: true } };
     });
     await page.click('#paiementReseauxBtn');
-    await page.waitForFunction(() => /mtn_bj/.test(document.getElementById('paiementResultat').textContent));
+    await page.waitForFunction(() => /mtn_bj/.test(document.getElementById('paiementResultat').textContent) && /Compte suspendu/.test(document.getElementById('paiementResultat').textContent) && /required/.test(document.getElementById('paiementResultat').textContent));
     assert.equal(await page.evaluate(() => window.__xss), undefined, 'le texte renvoyé par SasPay est échappé, jamais interprété');
     assert.equal(await page.evaluate(() => document.querySelectorAll('#paiementResultat img').length), 0);
-    ok = false;
-    await page.click('#paiementReseauxBtn');
-    await page.waitForFunction(() => /Compte suspendu/.test(document.getElementById('paiementResultat').textContent));
+    assert.match(await page.evaluate(() => document.getElementById('paiementResultat').textContent), /\[tronqué\]/, 'une réponse tronquée le dit');
     assert.equal(await page.evaluate(() => document.getElementById('paiementReseauxBtn').disabled), false);
+    assert.ok(await page.evaluate(() => /mtn_bj/.test(_paiementDernierTexte)), 'le texte à copier contient les lectures réussies');
+    assert.ok(!/—/.test(await page.evaluate(() => document.getElementById('carteSaspay').textContent)));
+
+    // Panne du serveur : le code HTTP est dit, pas un « indisponible » muet.
+    tour = 1;
+    await page.route('**/api/data', async (route) => {
+      const b = JSON.parse(route.request().postData() || '{}');
+      if (b.action === 'paiement-reseaux' && b.partie === 'doc') return route.fulfill({ status: 504, contentType: 'text/html', body: '<html>timeout</html>' });
+      return route.fallback();
+    });
+    await page.click('#paiementReseauxBtn');
+    await page.waitForFunction(() => /HTTP 504/.test(document.getElementById('paiementResultat').textContent));
     if (erreursJs.length) throw new Error('Exceptions JS : ' + erreursJs.join(' | '));
   } finally { await navigateur.close(); await arreter(); }
 });

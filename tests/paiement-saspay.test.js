@@ -285,26 +285,36 @@ test('lecture de la documentation officielle : les champs du paiement direct son
   } finally { global.fetch = fetchOrigine; restaurer(); }
 });
 
-test('« Voir les pays, réseaux et frais » : trois lectures indépendantes, si l\'une échoue les autres s\'affichent, aucune clé renvoyée', async () => {
+test('« Voir les pays, réseaux et frais » : trois lectures séparées, si l\'une échoue les autres s\'affichent, une exception n\'est jamais un 500, aucune clé renvoyée', async () => {
   const { env } = monde();
   const restaurer = avecEnv(env);
   const fetchBase = global.fetch;
+  let docEnPanne = false;
   global.fetch = async (url, opts) => {
     const u = String(url);
     if (u.endsWith('/countries/')) return { ok: true, status: 200, json: async () => ({ success: true, data: [{ code: 'BJ', networks: ['mtn_bj'] }] }) };
     if (u.endsWith('/pricing/my-rates/')) return { ok: false, status: 403, json: async () => ({ success: false, error: { message: 'Compte non vérifié' } }) };
-    if (u.includes('openapi.json')) return { ok: true, status: 200, json: async () => ({ paths: {} }) };
+    if (u.includes('openapi.json')) { if (docEnPanne) throw new Error('boum'); return { ok: true, status: 200, json: async () => ({ paths: {} }) }; }
     return fetchBase(url, opts);
   };
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
-    const res = creerRes();
-    await handler({ method: 'POST', headers: {}, query: {}, body: { resource: 'admin-stats', action: 'paiement-reseaux', code_acces: 'ADMIN-TEST' } }, res);
-    assert.equal(res.corpsRecu.ok, true);
-    const s = res.corpsRecu.sections;
-    assert.equal(s.length, 5);
-    assert.match(s[0].texte, /mtn_bj/, 'les pays s\'affichent');
-    assert.match(s[1].texte, /Indisponible : Compte non vérifié/, 'le refus des tarifs est dit, sans empêcher le reste');
-    assert.ok(!JSON.stringify(res.corpsRecu).includes('sk_test'));
+    const lire = async (partie) => {
+      const res = creerRes();
+      await handler({ method: 'POST', headers: {}, query: {}, body: { resource: 'admin-stats', action: 'paiement-reseaux', partie, code_acces: 'ADMIN-TEST' } }, res);
+      return res;
+    };
+    const pays = await lire('pays');
+    assert.equal(pays.statutRecu, 200);
+    assert.match(pays.corpsRecu.section.texte, /mtn_bj/, 'les pays s\'affichent');
+    const tarifs = await lire('tarifs');
+    assert.match(tarifs.corpsRecu.section.texte, /Indisponible : Compte non vérifié/, 'le refus des tarifs est dit, sans empêcher le reste');
+    const doc = await lire('doc');
+    assert.equal(doc.corpsRecu.ok, true);
+    docEnPanne = true;
+    const panne = await lire('doc');
+    assert.equal(panne.statutRecu, 200, 'une panne de la documentation n\'est jamais un 500');
+    assert.match(panne.corpsRecu.section.texte, /Indisponible/);
+    for (const r of [pays, tarifs, doc, panne]) assert.ok(!JSON.stringify(r.corpsRecu).includes('sk_test'));
   } finally { global.fetch = fetchBase; restaurer(); }
 });

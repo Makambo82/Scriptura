@@ -245,7 +245,7 @@ function schemaReponse(spec, chemin, methode) {
 async function lireDocumentation() {
   const url = (process.env.SASPAY_DOC_URL || DOC_URL_DEFAUT).trim();
   const ctrl = new AbortController();
-  const minuteur = setTimeout(() => ctrl.abort(), DELAI_MS);
+  const minuteur = setTimeout(() => ctrl.abort(), 9000);
   try {
     const r = await fetch(url, { signal: ctrl.signal });
     if (!r.ok) return { ok: false, erreur: 'documentation illisible (HTTP ' + r.status + ')' };

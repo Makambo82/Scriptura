@@ -45,6 +45,9 @@ function _paiementMessage(rep) {
   if (rep.erreur === 'saspay_refuse') return 'SasPay a refusé la demande : ' + (rep.detail || 'sans détail') ;
   if (rep.erreur === 'activation_echouee') return 'Paiement reçu mais l\'accès n\'a pas pu être créé (' + (rep.detail || '?') + '). Réessaie : rien n\'est perdu.';
   if (rep.erreur === 'verification_impossible') return 'Statut illisible chez SasPay pour l\'instant (' + (rep.detail || '?') + ').';
+  if (rep.erreur === 'indisponible' && (rep.http || rep.detail)) {
+    return 'Service indisponible' + (rep.http ? ' (HTTP ' + rep.http + ')' : '') + (rep.detail ? ' : ' + rep.detail : '') + '. Réessaie.';
+  }
   return _PAIEMENT_ERREURS[rep.erreur] || ('Erreur : ' + (rep.erreur || 'inconnue'));
 }
 
@@ -125,24 +128,30 @@ async function voirReseauxPaiement() {
   const btn = document.getElementById('paiementReseauxBtn');
   if (!btn || btn.disabled) return;
   btn.disabled = true;
-  _paiementAfficher('<p class="gen-note">Lecture des réseaux et des frais chez SasPay…</p>');
-  try {
-    const rep = await _paiementAppel({ action: 'paiement-reseaux' });
-    if (!rep || rep.ok !== true) {
-      _paiementAfficher('<div class="error-box" style="display:block">' + _paiementEsc(_paiementMessage(rep)) + '</div>');
-    } else {
-      _paiementDernierTexte = String(rep.texte || '');
-      const sections = Array.isArray(rep.sections) && rep.sections.length ? rep.sections : [{ titre: 'Réponse de SasPay', texte: rep.texte }];
-      _paiementAfficher('<p class="gen-note">Lecture directe chez SasPay. Touche « Copier tout » pour l\'envoyer :</p>'
-        + '<button type="button" class="grid-btn" style="margin:8px 0;width:100%" id="paiementCopierBtn" onclick="copierReseauxPaiement()">Copier tout</button>'
-        + sections.map(s => '<p class="gen-note" style="margin-top:12px"><strong>' + _paiementEsc(s.titre) + '</strong></p>'
-          + '<pre style="white-space:pre-wrap;word-break:break-word;font-size:0.72rem;max-height:240px;overflow:auto;margin-top:6px;color:var(--text-secondary)">' + _paiementEsc(s.texte) + '</pre>').join(''));
-    }
-  } catch (e) {
-    _paiementAfficher('<div class="error-box" style="display:block">Service indisponible, réessaie.</div>');
-  } finally {
-    btn.disabled = false;
-  }
+  _paiementDernierTexte = '';
+  const parties = ['pays', 'tarifs', 'doc'];
+  const blocs = parties.map(() => '<p class="gen-note">Lecture en cours…</p>');
+  const rendre = () => _paiementAfficher(
+    '<p class="gen-note">Lecture directe chez SasPay. Quand tout est affiché, touche « Copier tout » pour l\'envoyer.</p>'
+    + '<button type="button" class="grid-btn" style="margin:8px 0;width:100%" id="paiementCopierBtn" onclick="copierReseauxPaiement()">Copier tout</button>'
+    + blocs.join(''));
+  rendre();
+  const textes = [];
+  // Trois requêtes indépendantes : une lenteur ou un échec n'en bloque pas une autre.
+  await Promise.all(parties.map(async (partie, i) => {
+    let titre = partie, texte = '';
+    try {
+      const rep = await _paiementAppel({ action: 'paiement-reseaux', partie });
+      if (rep && rep.ok === true && rep.section) { titre = rep.section.titre; texte = rep.section.texte + (rep.section.tronque ? '\n[tronqué]' : ''); }
+      else { titre = 'Lecture « ' + partie + ' »'; texte = 'Échec : ' + _paiementMessage(rep); }
+    } catch (e) { titre = 'Lecture « ' + partie + ' »'; texte = 'Échec : connexion interrompue, réessaie.'; }
+    textes[i] = '## ' + titre + '\n' + texte;
+    blocs[i] = '<p class="gen-note" style="margin-top:12px"><strong>' + _paiementEsc(titre) + '</strong></p>'
+      + '<pre style="white-space:pre-wrap;word-break:break-word;font-size:0.72rem;max-height:240px;overflow:auto;margin-top:6px;color:var(--text-secondary)">' + _paiementEsc(texte) + '</pre>';
+    _paiementDernierTexte = textes.filter(Boolean).join('\n\n');
+    rendre();
+  }));
+  btn.disabled = false;
 }
 
 function _paiementPlanChoisi() {
@@ -157,7 +166,7 @@ async function _paiementAppel(corps) {
   });
   let j = null;
   try { j = await r.json(); } catch (e) { /* corps illisible */ }
-  if (!r.ok) return { ok: false, erreur: 'indisponible' };
+  if (!r.ok) return { ok: false, erreur: 'indisponible', http: r.status, detail: (j && j.error && j.error.message) || '' };
   return j;
 }
 
