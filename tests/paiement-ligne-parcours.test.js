@@ -82,8 +82,14 @@ test('parcours complet : formulaire, prix, demande envoyée sans prix du navigat
     assert.equal(await page.evaluate(() => !!document.getElementById('plNom')), false, 'plus de champ nom');
 
     await page.selectOption('#plPays', 'BJ');
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent)), ['Celtiis Cash Bénin', 'MTN Bénin', 'Moov Bénin'], 'les réseaux du pays choisi');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent.trim())), ['Celtiis Cash Bénin', 'MTN Bénin', 'Moov Bénin'], 'les réseaux du pays choisi');
     assert.equal(await page.evaluate(() => document.getElementById('plIndicatif').textContent), '+229');
+    // Chaque réseau porte le logo de son opérateur, réellement chargé : [logo] MTN Bénin.
+    await page.waitForFunction(() => [...document.querySelectorAll('#plReseaux img.pl-logo')].every(i => i.complete));
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.querySelector('img').getAttribute('src'))),
+      ['assets/operateurs/celtiis.svg', 'assets/operateurs/mtn.svg', 'assets/operateurs/moov.svg']);
+    assert.ok(await page.evaluate(() => [...document.querySelectorAll('#plReseaux img.pl-logo')].every(i => i.naturalWidth > 0)), 'aucune image cassée');
+    assert.equal(await page.evaluate(() => _plLogoReseau('nouveau_reseau_xx')), 'assets/operateurs/generique.svg', 'réseau inconnu : pastille générique');
     await page.click('[data-reseau="mtn_bj"]');
     await page.fill('#plPrenom', 'Awa');
     await page.fill('#plTel', '97 50 50 50');
@@ -168,7 +174,7 @@ test('multi-pays : réseaux du pays choisi, indicatif, OTP Orange avec le montan
     // Côte d'Ivoire : Orange exige un code généré avant, la consigne reprend le montant.
     await page.selectOption('#plPays', 'CI');
     assert.equal(await page.evaluate(() => document.getElementById('plIndicatif').textContent), '+225');
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent)), ['Orange Money CI', 'Wave CI']);
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent.trim())), ['Orange Money CI', 'Wave CI']);
     assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), 'none', 'pas d\'OTP tant qu\'aucun réseau n\'est choisi');
     await page.click('[data-reseau="orange_ci"]');
     assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), '');
@@ -279,4 +285,18 @@ test('REPRISE : le client qui a fermé l\'app après avoir payé retrouve son co
     assert.equal(interroge, false);
     assert.equal(await overlayOuvert(ctx.page), false);
   } finally { await navigateur.close(); await arreter(); }
+});
+
+test('chaque marque connue a son fichier de logo, et le tiret cadratin n\'apparaît nulle part dans les logos', () => {
+  const fs = require('fs'), path = require('path');
+  const src = fs.readFileSync(path.join(__dirname, '..', 'js', 'paiement-ligne.js'), 'utf8');
+  const marques = JSON.parse(src.match(/_PL_MARQUES = (\[[^\]]*\])/)[1].replace(/'/g, '"'));
+  assert.ok(marques.length >= 7);
+  for (const m of [...marques, 'generique']) {
+    const f = path.join(__dirname, '..', 'assets', 'operateurs', m + '.svg');
+    assert.ok(fs.existsSync(f), 'logo manquant : ' + m);
+    const svg = fs.readFileSync(f, 'utf8');
+    assert.match(svg, /^<svg[^>]+viewBox/);
+    assert.ok(!/<script|onload|href=/i.test(svg), 'un logo ne contient aucun script ni lien');
+  }
 });

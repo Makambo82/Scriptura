@@ -89,6 +89,16 @@ function _plPrixPays(prixFcfa, pays) {
   return { montant: Math.max(100, Math.round((prixFcfa * (pays.taux || 1)) / 100) * 100), libelle: pays.devise };
 }
 
+// Logo de l'opérateur, deviné d'après le code réseau de SasPay (mtn_bj, orange_ci,
+// wave_ci...). Les fichiers sont dans assets/operateurs/ : pour mettre le logo
+// officiel d'une marque, il suffit de remplacer le fichier du même nom. Marque
+// inconnue (nouveau réseau ajouté par SasPay) : pastille générique.
+const _PL_MARQUES = ['mtn', 'orange', 'moov', 'wave', 'airtel', 'celtiis', 'djamo'];
+function _plLogoReseau(code) {
+  const marque = String(code || '').split('_')[0];
+  return 'assets/operateurs/' + (_PL_MARQUES.indexOf(marque) >= 0 ? marque : 'generique') + '.svg';
+}
+
 function _plPaysChoisi() {
   const sel = document.getElementById('plPays');
   const code = sel ? sel.value : '';
@@ -217,7 +227,7 @@ function _plChoisirPays(depuisMemoire) {
   }
   if (!depuisMemoire) _plEcrire('scriptura_paiement_pays', pays.code);
   if (ind) ind.textContent = '+' + pays.indicatif;
-  zone.innerHTML = pays.reseaux.map(r => `<button type="button" class="grid-btn pl-reseau-btn" data-reseau="${_plEsc(r.code)}" onclick="_plChoisirReseau('${_plEsc(r.code)}')">${_plEsc(r.nom)}</button>`).join('');
+  zone.innerHTML = pays.reseaux.map(r => `<button type="button" class="grid-btn pl-reseau-btn" data-reseau="${_plEsc(r.code)}" onclick="_plChoisirReseau('${_plEsc(r.code)}')"><img class="pl-logo" src="${_plLogoReseau(r.code)}" alt="" width="24" height="24" loading="lazy" decoding="async" onerror="this.style.display='none'"/><span>${_plEsc(r.nom)}</span></button>`).join('');
   zone.style.display = '';
   // Un seul réseau : déjà choisi. Sinon le dernier réseau utilisé dans ce pays.
   const memo = _plLire('scriptura_paiement_reseau_' + pays.code);
