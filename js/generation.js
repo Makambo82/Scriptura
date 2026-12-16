@@ -3742,6 +3742,9 @@ function renderResults(d, niche, sujet) {
     const card = document.createElement('div');
     card.className = 'out-card sb-appear' + (i === 0 ? ' open' : '');
     card.style.animationDelay = (i * 0.12) + 's';
+    // Version ordinateur (css/pc.css) : le contenu principal prend toute la largeur
+    // de la grille à deux colonnes, les autres cartes se rangent côte à côte.
+    if (sec.titre === 'Script complet' || sec.titre === 'Storyboard visuel') card.dataset.large = '1';
     const btnId = 'copybtn_' + i;
     card.innerHTML = `
       <div class="out-header" onclick="toggleCard(this.parentElement)">

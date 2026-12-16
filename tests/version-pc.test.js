@@ -165,3 +165,79 @@ test('redimensionnement en direct : large puis étroit puis large, sans erreur e
     assert.deepEqual(erreurs, []);
   } finally { await navigateur.close(); await arreter(); }
 });
+
+// ── Résultats en deux colonnes ──
+async function afficherResultats(page) {
+  await page.evaluate(() => {
+    masquerTousLesEcrans();
+    document.getElementById('flow').style.display = 'block';
+    currentScript = [{ temps: '0-3 sec', texte: 'Accroche du script.', visuel: 'Plan serré' }, { temps: '3-10 sec', texte: 'Corps du script.', visuel: 'Insert' }];
+    renderResults({ score: null, analyse: 'ok', hooks: [{ style: 'Question', texte: 'Un hook' }], script: currentScript, legende: 'Légende', hashtags: ['#a'] }, 'niche', 'Sujet');
+  });
+  await page.waitForTimeout(700);
+}
+const rectsCartes = (page, liste) => page.evaluate((sel) => [...document.querySelectorAll(sel + ' > .out-card')].map(c => { const r = c.getBoundingClientRect(); return { titre: c.querySelector('.out-title').textContent.trim(), gauche: Math.round(r.left), largeur: Math.round(r.width), haut: Math.round(r.top + scrollY), large: c.dataset.large === '1' }; }), liste);
+
+test('ordinateur : un script s\'affiche en deux colonnes, le script complet et le storyboard prennent toute la largeur', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    const { page, erreurs } = await ouvrir(navigateur, baseUrl, 1440, 900);
+    await afficherResultats(page);
+    const c = await rectsCartes(page, '#outputList');
+    const par = Object.fromEntries(c.map(x => [x.titre.split(',')[0], x]));
+    const strategie = par['La stratégie de Scriptura'], hooks = par['5 Hooks'], script = par['Script complet'], legende = par['Légende & Hashtags'], variantes = par['Variantes A/B du titre'], story = par['Storyboard visuel'];
+    assert.ok(strategie && hooks && script && legende && variantes && story, 'toutes les cartes : ' + c.map(x => x.titre).join(' | '));
+    assert.ok(hooks.gauche > strategie.gauche + 200 && Math.abs(hooks.haut - strategie.haut) < 5, 'stratégie et hooks côte à côte');
+    assert.ok(legende.gauche < variantes.gauche && Math.abs(legende.haut - variantes.haut) < 5, 'légende et variantes côte à côte');
+    assert.ok(script.largeur > strategie.largeur * 1.9, 'le script complet prend les deux colonnes : ' + script.largeur + ' contre ' + strategie.largeur);
+    assert.ok(story.largeur > strategie.largeur * 1.9, 'le storyboard aussi');
+    assert.ok(script.haut > hooks.haut, 'l\'ordre de lecture est conservé');
+    // La zone de résultats s'est élargie.
+    assert.ok(await page.evaluate(() => document.getElementById('flow').getBoundingClientRect().width) > 1000);
+    // Une carte qu'on ouvre n'étire pas sa voisine.
+    await page.click('#outputList > .out-card:nth-child(2) .out-header');
+    await page.waitForTimeout(500);
+    const apres = await rectsCartes(page, '#outputList');
+    assert.equal(apres.find(x => x.titre.startsWith('La stratégie')).haut, strategie.haut);
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); await arreter(); }
+});
+
+test('ordinateur : les idées en deux colonnes ; TÉLÉPHONE : une seule colonne comme avant, mêmes cartes', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    for (const [l, h, colonnes] of [[1440, 900, 2], [390, 844, 1]]) {
+      const { page, erreurs } = await ouvrir(navigateur, baseUrl, l, h);
+      await page.evaluate(() => {
+        masquerTousLesEcrans(); document.getElementById('ideasFlow').style.display = 'block';
+        renderIdeas([1, 2, 3, 4].map(i => ({ titre: 'Idée ' + i, angle: 'Angle ' + i })), 'niche');
+        document.getElementById('ideasResults').style.display = 'block';
+      });
+      await page.waitForTimeout(500);
+      const c = await rectsCartes(page, '#ideasList');
+      assert.equal(c.length, 4);
+      assert.equal(new Set(c.map(x => x.gauche)).size, colonnes, `${l}px : ${colonnes} colonne(s)`);
+      if (colonnes === 1) assert.ok(c.every(x => x.largeur > l * 0.8), 'téléphone : cartes pleine largeur');
+      // Sur téléphone, la pile garde l'ordre vertical d'origine (pas de grille).
+      if (colonnes === 1) assert.deepEqual(c.map(x => x.haut), [...c.map(x => x.haut)].sort((a, b) => a - b));
+      assert.deepEqual(erreurs, []);
+      await page.close();
+    }
+  } finally { await navigateur.close(); await arreter(); }
+});
+
+test('téléphone : le script reste en pile, une seule colonne, aucune carte « large » ne change la mise en page', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    const { page, erreurs } = await ouvrir(navigateur, baseUrl, 390, 844);
+    await afficherResultats(page);
+    const c = await rectsCartes(page, '#outputList');
+    assert.ok(c.length >= 5);
+    assert.equal(new Set(c.map(x => x.gauche)).size, 1, 'toutes les cartes sont alignées à gauche');
+    assert.equal(new Set(c.map(x => x.largeur)).size, 1, 'toutes à la même largeur');
+    assert.deepEqual(erreurs, []);
+  } finally { await navigateur.close(); await arreter(); }
+});

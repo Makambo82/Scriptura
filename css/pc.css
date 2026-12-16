@@ -113,6 +113,8 @@
   section[id$="Flow"] > .ideas-container,
   section[id$="Flow"] > .ds-wrap,
   #flow{max-width:860px !important}
+  #ideasFlow,#storyFlow,#auditFlow,#serieFlow,#storyboardSeulFlow,#carrouselFlow{max-width:860px}
+  #ideasFlow .ideas-container{max-width:none}
   #historyFlow > .ideas-container,#adminFlow > .ideas-container{max-width:1000px !important}
   #flow{padding-left:12px;padding-right:12px}
 
@@ -174,4 +176,28 @@
   .hero{padding-left:max(40px,calc((100% - 1380px) / 2));padding-right:max(40px,calc((100% - 1380px) / 2))}
   .hero h1{font-size:clamp(2.4rem,3vw,4rem)}
   #heroModes{gap:18px}
+}
+
+/* ═══ Résultats en DEUX COLONNES (ordinateur) ═══
+   Les cartes d'un résultat (stratégie, hooks, légende, variantes...) se rangent
+   côte à côte au lieu d'une longue pile ; le contenu principal (script complet,
+   récit, storyboard) garde toute la largeur, il se lit en continu. Les cartes
+   restent des accordéons : une carte ouverte n'étire pas sa voisine
+   (align-items:start). Sous 1100 px : la pile d'origine. */
+@media (min-width:1100px){
+  /* La zone de travail s'élargit quand un résultat est affiché. */
+  #flow:has(#results[style*="block"]),
+  #storyFlow:has(#storyResults[style*="block"]),
+  #ideasFlow:has(#ideasResults[style*="block"]){max-width:1140px !important}
+  #storyFlow:has(#storyResults[style*="block"]) > .ideas-container,
+  #ideasFlow:has(#ideasResults[style*="block"]) > .ideas-container{max-width:none !important}
+
+  #outputList,#storyOutput,#ideasList{
+    display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px 22px;align-items:start;
+  }
+  #outputList > .out-card,#storyOutput > .out-card,#ideasList > .out-card{margin-bottom:0}
+  /* Tout ce qui n'est pas une carte (score, bandeaux, storyboard injecté) et les
+     cartes principales prennent les deux colonnes. */
+  #outputList > :not(.out-card),#storyOutput > :not(.out-card),
+  #outputList > .out-card[data-large="1"],#storyOutput > .out-card[data-large="1"]{grid-column:1 / -1}
 }
