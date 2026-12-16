@@ -29,6 +29,8 @@ const DELAI_MS = 15000;
 const CHEMINS = {
   softpay: '/payments/softpay/',
   verifier: (id) => '/payments/' + encodeURIComponent(id) + '/verify/',
+  // Code reçu par SMS APRÈS la demande (Wizall Sénégal, Coris Bénin). Corps : { otp }.
+  confirmerOtp: (id) => '/payments/' + encodeURIComponent(id) + '/confirm-otp/',
   tarifs: '/pricing/my-rates/',   // réseaux, frais, réseaux qui exigent un OTP (authentifié)
   pays: '/countries/'             // public
 };
@@ -129,6 +131,17 @@ function formaterMontant(entier) {
 // Crée un paiement direct. `idempotence` : identifiant UNIQUE de cette
 // tentative (notre id de paiement) : un nouvel essai réseau avec le même
 // identifiant ne débite jamais le client deux fois.
+// SasPay peut signaler que le client doit saisir un code reçu par SMS. Le nom exact
+// du signal n'est pas documenté : on reconnaît les formes probables (statut
+// contenant « OTP », ou un indicateur booléen). Sert d'appoint à la liste des
+// réseaux connus pour demander ce code (api/_lib/saspay-catalogue.js).
+function indiceCodeSms(d) {
+  if (!d || typeof d !== 'object') return false;
+  if (/OTP/i.test(String(d.status || ''))) return true;
+  for (const k of ['otp_required', 'requires_otp', 'otp_sent', 'awaiting_otp', 'otp_pending', 'needs_otp']) if (d[k] === true) return true;
+  return /otp/i.test(String(d.next_action || d.required_action || ''));
+}
+
 async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, description, client, idempotence, metadata, fraisMode, otp }) {
   const rep = await appeler(cfg, 'POST', CHEMINS.softpay, {
     amount: formaterMontant(montant),
@@ -157,6 +170,7 @@ async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, descri
   return {
     ok: true,
     id: String(d.id),
+    codeSms: indiceCodeSms(d),
     statut: normaliserStatut(d.status),
     // Vide = demande envoyée sur le téléphone ; rempli = le client doit ouvrir
     // ce lien (Wave, Orange Money, Djamo, carte...).
@@ -188,6 +202,16 @@ async function verifierPaiement(cfg, id) {
 
 // Pays et réseaux pris en charge (public, sans clé). Forme exacte non garantie :
 // renvoyée telle quelle.
+// Confirme un paiement avec le code reçu par SMS (POST /payments/{id}/confirm-otp/,
+// corps { otp }). La forme de la réponse n'est pas documentée : on ne s'y fie pas,
+// la vérité reste GET /payments/{id}/verify/ (voir verifierEtActiver).
+async function confirmerCodeSms(cfg, saspayId, otp) {
+  const rep = await appeler(cfg, 'POST', CHEMINS.confirmerOtp(saspayId), { otp: String(otp) });
+  if (!rep.ok) return rep;
+  const d = rep.data || {};
+  return { ok: true, statut: d.status ? normaliserStatut(d.status) : null };
+}
+
 async function lirePays(cfg) {
   const rep = await appeler(cfg, 'GET', CHEMINS.pays);
   if (!rep.ok) return rep;
@@ -278,6 +302,8 @@ export {
   lireTarifs,
   lirePays,
   lireDocumentation,
+  confirmerCodeSms,
+  indiceCodeSms,
   normaliserStatut,
   normaliserTelephone,
   formaterMontant,

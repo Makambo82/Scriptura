@@ -57,6 +57,17 @@ function reseauxExclus() {
 // revient au marchand ; ADD_ON = les frais s'ajoutent à ce que paie le client.
 // DEDUCTED est le défaut : un prix affiché doit être le prix payé, et le code
 // OTP d'Orange Money est généré POUR un montant précis.
+// Réseaux dont le client reçoit un code par SMS APRÈS la demande de paiement, à
+// saisir dans l'app (Wizall Sénégal, Coris Bénin). Marques, par préfixe du code
+// réseau ; réglable avec SASPAY_RESEAUX_OTP_SMS (liste séparée par des virgules).
+function marquesCodeSms() {
+  const brut = process.env.SASPAY_RESEAUX_OTP_SMS;
+  return new Set(String(brut == null ? 'wizall,coris' : brut).split(',').map(x => x.trim().toLowerCase()).filter(Boolean));
+}
+function reseauDemandeCodeSms(codeReseau) {
+  return marquesCodeSms().has(String(codeReseau || '').toLowerCase().split('_')[0]);
+}
+
 function modeFrais() {
   return (process.env.SASPAY_FRAIS || '').trim().toUpperCase() === 'ADD_ON' ? 'ADD_ON' : 'DEDUCTED';
 }
@@ -100,7 +111,8 @@ function construireCatalogue(lignes, { exclus = reseauxExclus(), taux = tauxConf
       code: reseau,
       nom: String(l.network_name || reseau),
       otp,
-      otpInstructions: otp ? String(payin.otp_instructions || '').slice(0, 400) : ''
+      otpInstructions: otp ? String(payin.otp_instructions || '').slice(0, 400) : '',
+      otpSms: reseauDemandeCodeSms(reseau)
     });
   }
   return Array.from(parPays.values())
@@ -151,6 +163,7 @@ export {
   prixEnDevise,
   modeFrais,
   tauxConfigures,
+  reseauDemandeCodeSms,
   normaliserTelephonePays,
   _viderCacheCatalogue
 };

@@ -10,8 +10,9 @@ function creerRes() {
 }
 
 // Faux Supabase (tables paiements + abonnes en mémoire) et faux SasPay.
-function monde({ statutSaspay = 'SUCCESS', montantSaspay, deviseSaspay, refusCreation = null, verifyHttp = null, charged = null } = {}) {
-  const etat = { paiements: [], abonnes: [], appelsSaspay: [], corpsCreation: null, entetesCreation: null };
+function monde({ statutSaspay = 'SUCCESS', montantSaspay, deviseSaspay, refusCreation = null, verifyHttp = null, charged = null, codeSmsValide = null, confirmHttp = null, avecSenegal = false, signalOtp = false } = {}) {
+  // codeSmsValide : le paiement reste PENDING chez SasPay tant que ce code SMS n'a pas été confirmé.
+  const etat = { paiements: [], abonnes: [], appelsSaspay: [], corpsCreation: null, entetesCreation: null, confirmations: [], codeConfirme: false };
   const cfgSupabase = { SUPABASE_URL: 'https://exemple.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'cle-service-role-test', SASPAY_SECRET_KEY: CLE_SECRETE, CODE_ADMIN: 'ADMIN-TEST', SASPAY_CATALOGUE_SANS_CACHE: '1' };
   const rep = (corps, ok = true, status = 200) => ({ ok, status, json: async () => corps });
 
@@ -22,15 +23,21 @@ function monde({ statutSaspay = 'SUCCESS', montantSaspay, deviseSaspay, refusCre
 
     if (u.startsWith('https://api.saspay.me')) {
       etat.appelsSaspay.push({ u, methode, entetes: opts.headers || {}, corps });
-      if (u.endsWith('/pricing/my-rates/')) return rep({ success: true, code: 200, data: LIGNES_TARIFS_TEST });
+      if (u.endsWith('/pricing/my-rates/')) return rep({ success: true, code: 200, data: avecSenegal ? [...LIGNES_TARIFS_TEST, ligneTarif('SN', 'Sénégal', 'XOF', 'wizall_sn', 'Wizall Money Sénégal'), ligneTarif('SN', 'Sénégal', 'XOF', 'wave_sn', 'Wave Sénégal')] : LIGNES_TARIFS_TEST });
       if (u.endsWith('/payments/softpay/')) {
         etat.corpsCreation = corps; etat.entetesCreation = opts.headers;
         if (refusCreation) return rep({ success: false, message: refusCreation }, false, 400);
-        return rep({ success: true, code: 201, data: { id: 'sp-123', status: 'PENDING', checkout_url: '', instructions: '' } }, true, 201);
+        return rep({ success: true, code: 201, data: { id: 'sp-123', status: signalOtp ? 'PENDING_OTP' : 'PENDING', checkout_url: '', instructions: '' } }, true, 201);
+      }
+      if (/\/payments\/sp-123\/confirm-otp\/$/.test(u)) {
+        etat.confirmations.push(corps);
+        if (confirmHttp) return rep({ success: false, message: 'indisponible' }, false, confirmHttp);
+        if (corps && corps.otp === codeSmsValide) { etat.codeConfirme = true; return rep({ success: true, code: 200, data: {} }); }
+        return rep({ success: false, error: { code: 'invalid_otp', message: 'Code OTP invalide ou expiré.' } }, false, 422);
       }
       if (/\/payments\/sp-123\/verify\/$/.test(u)) {
         if (verifyHttp) return rep({ success: false, message: 'indisponible' }, false, verifyHttp);
-        const d = { id: 'sp-123', status: statutSaspay, net_amount: '5800.00', currency: deviseSaspay || 'XOF' };
+        const d = { id: 'sp-123', status: (codeSmsValide && !etat.codeConfirme) ? 'PENDING' : statutSaspay, net_amount: '5800.00', currency: deviseSaspay || 'XOF' };
         if (montantSaspay != null) d.amount = String(montantSaspay);
         if (charged != null) d.charged = String(charged);
         return rep({ success: true, code: 200, data: d });

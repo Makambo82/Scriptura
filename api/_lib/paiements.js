@@ -18,7 +18,7 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 import { randomUUID } from 'node:crypto';
-import { creerPaiementSoftpay, verifierPaiement } from './saspay.js';
+import { creerPaiementSoftpay, verifierPaiement, confirmerCodeSms } from './saspay.js';
 import { prixEnDevise, modeFrais, normaliserTelephonePays } from './saspay-catalogue.js';
 
 const PRIX = {
@@ -249,7 +249,31 @@ async function creerPaiement(cfg, saspay, params) {
     return { ok: false, erreur: 'saspay_refuse', detail: rep.erreur };
   }
   await sb(cfg, 'PATCH', 'paiements?id=eq.' + id, { saspay_id: rep.id }, 'return=minimal');
-  return { ok: true, id, statut: rep.statut, lien: rep.lien, instructions: rep.instructions, montant, devise: pays.devise };
+  return { ok: true, id, statut: rep.statut, lien: rep.lien, instructions: rep.instructions, montant, devise: pays.devise, codeSms: !!reseau.otpSms || !!rep.codeSms };
+}
+
+// ───────── Code reçu par SMS après la demande (Wizall, Coris) ─────────
+// Le client saisit dans l'app le code SMS ; on le transmet à SasPay puis on
+// RELIT le vrai statut (verifierEtActiver) : rien n'est activé sur la foi de la
+// réponse de confirmation. Un code faux ou expiré = erreur nette 'otp_refuse',
+// le paiement reste en attente (le client peut corriger ou redemander un code).
+const CODE_SMS_RE = /^[0-9A-Za-z]{3,10}$/;
+async function confirmerCodeSmsPaiement(cfg, saspay, { id, otp }) {
+  if (!/^[0-9a-f-]{36}$/i.test(String(id || ''))) return { ok: false, erreur: 'identifiant_invalide' };
+  const code = String(otp || '').replace(/\s+/g, '');
+  if (!CODE_SMS_RE.test(code)) return { ok: false, erreur: 'code_sms_invalide' };
+  const ligne = await lireLigne(cfg, id);
+  if (!ligne) return { ok: false, erreur: 'paiement_introuvable' };
+  if (!ligne.saspay_id) return { ok: false, erreur: 'paiement_introuvable' };
+  // Déjà terminé (réussi, échoué, anomalie) : rien à confirmer, on rend l'état.
+  if (ligne.statut !== 'en_attente') return resultat(ligne);
+  const rep = await confirmerCodeSms(saspay, ligne.saspay_id, code);
+  if (!rep.ok) {
+    // 5xx ou réseau : on ne sait pas, ce n'est pas la faute du code.
+    if (!rep.statutHttp || rep.statutHttp >= 500) return { ok: false, erreur: 'indisponible' };
+    return { ok: false, erreur: 'otp_refuse', detail: rep.erreur };
+  }
+  return verifierEtActiver(cfg, saspay, id);
 }
 
 // ───────── Vérification et activation ─────────
@@ -340,4 +364,4 @@ async function verifierEtActiver(cfg, saspay, id) {
   return resultat({ ...reserve.data[0], code_acces: act.code, statut: 'reussi' }, { expireLe: act.expireLe || null, jetons: act.jetons != null ? act.jetons : null });
 }
 
-export { creerPaiement, verifierEtActiver, trouverPaiement, calculerOffre, activerOffre, prenomNettoye, PRIX };
+export { creerPaiement, confirmerCodeSmsPaiement, verifierEtActiver, trouverPaiement, calculerOffre, activerOffre, prenomNettoye, PRIX };

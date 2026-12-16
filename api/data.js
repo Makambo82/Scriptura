@@ -16,7 +16,7 @@
 import { configSaspay, configSaspayUtilisable, lireTarifs, lirePays, lireDocumentation } from './_lib/saspay.js';
 import { catalogueDePaiement, modeFrais } from './_lib/saspay-catalogue.js';
 import { traiterWebhookSaspay } from './_lib/saspay-webhook.js';
-import { creerPaiement, verifierEtActiver } from './_lib/paiements.js';
+import { creerPaiement, confirmerCodeSmsPaiement, verifierEtActiver } from './_lib/paiements.js';
 import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, verifierLimiteGenerique, codeAccesRefuse } from './_lib/acces.js';
 import { createHash } from 'node:crypto';
 
@@ -1655,6 +1655,9 @@ async function handleMontageStorage(req, res, cfg, body) {
 const PLAFOND_PAIEMENT_CREER_IP_JOUR = 12;
 const PLAFOND_PAIEMENT_CREER_TEL_JOUR = 5;
 const PLAFOND_PAIEMENT_STATUT_IP_JOUR = 600;
+// Code SMS : 8 essais par paiement (un code est court, on ne laisse pas deviner) et 40 par IP et par jour.
+const PLAFOND_CODE_SMS_PAIEMENT = 8;
+const PLAFOND_CODE_SMS_IP_JOUR = 40;
 
 async function handlePaiementPublic(req, res, body) {
   res.setHeader('Cache-Control', 'no-store');
@@ -1673,11 +1676,11 @@ async function handlePaiementPublic(req, res, body) {
       ok: true, disponible: ok, fraisMode: modeFrais(),
       pays: ok ? catalogue.map(p => ({
         code: p.code, nom: p.nom, devise: p.devise, indicatif: p.indicatif, taux: p.taux,
-        reseaux: p.reseaux.map(r => ({ code: r.code, nom: r.nom, otp: r.otp, otpInstructions: r.otpInstructions }))
+        reseaux: p.reseaux.map(r => ({ code: r.code, nom: r.nom, otp: r.otp, otpInstructions: r.otpInstructions, otpSms: !!r.otpSms }))
       })) : []
     });
   }
-  if (action !== 'creer' && action !== 'statut') return res.status(400).json({ ok: false, erreur: 'action_inconnue' });
+  if (action !== 'creer' && action !== 'statut' && action !== 'confirmer-code') return res.status(400).json({ ok: false, erreur: 'action_inconnue' });
   // Aucun détail technique côté public (clé absente, interrupteur...) : le
   // parcours se contente de proposer WhatsApp.
   if (!disponible) return res.status(200).json({ ok: false, erreur: 'paiement_indisponible' });
@@ -1699,8 +1702,20 @@ async function handlePaiementPublic(req, res, body) {
           return verifierLimiteGenerique(req, 'TEL' + empreinte, 'paiement-tel', PLAFOND_PAIEMENT_CREER_TEL_JOUR);
         }
       });
-      if (rep.ok) return res.status(200).json({ ok: true, id: rep.id, statut: rep.statut, lien: rep.lien, instructions: rep.instructions, montant: rep.montant, devise: rep.devise });
+      if (rep.ok) return res.status(200).json({ ok: true, id: rep.id, statut: rep.statut, lien: rep.lien, instructions: rep.instructions, montant: rep.montant, devise: rep.devise, codeSms: !!rep.codeSms });
       return res.status(200).json({ ok: false, erreur: rep.erreur, detail: rep.erreur === 'saspay_refuse' ? String(rep.detail || '').slice(0, 200) : undefined });
+    }
+    if (action === 'confirmer-code') {
+      const idPaiement = String(body.id || '');
+      if (!/^[0-9a-f-]{36}$/i.test(idPaiement)) return res.status(200).json({ ok: false, erreur: 'identifiant_invalide' });
+      // Deux plafonds : par paiement (empêche de deviner un code) et par IP.
+      const parPaiement = await verifierLimiteGenerique(req, 'PAY' + idPaiement.slice(0, 36), 'paiement-code-sms', PLAFOND_CODE_SMS_PAIEMENT);
+      if (!parPaiement.ok) return res.status(200).json({ ok: false, erreur: 'trop_de_tentatives_code' });
+      const parIp = await verifierLimiteGenerique(req, null, 'paiement-code-sms-ip', PLAFOND_CODE_SMS_IP_JOUR);
+      if (!parIp.ok) return res.status(200).json({ ok: false, erreur: 'trop_de_tentatives_code' });
+      const rep = await confirmerCodeSmsPaiement(cfg, sp, { id: idPaiement, otp: body.otp });
+      if (!rep.ok) return res.status(200).json({ ok: false, erreur: rep.erreur, detail: rep.erreur === 'otp_refuse' ? String(rep.detail || '').slice(0, 160) : undefined });
+      return res.status(200).json({ ok: true, statut: rep.statut, code: rep.code || null, plan: rep.plan, expireLe: rep.expireLe || null, jetons: rep.jetons != null ? rep.jetons : null, montant: rep.montant });
     }
     const lim = await verifierLimiteGenerique(req, null, 'paiement-statut', PLAFOND_PAIEMENT_STATUT_IP_JOUR);
     if (!lim.ok) return res.status(200).json({ ok: false, erreur: 'trop_de_tentatives' });

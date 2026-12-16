@@ -199,6 +199,7 @@ function _plAfficherFormulaire(message) {
       <p class="pl-petit" id="plOtpConsigne" style="margin:0 0 8px"></p>
       <input type="text" class="ctx-input" id="plOtpCode" placeholder="Ton code de paiement" maxlength="12" autocomplete="one-time-code" inputmode="numeric"/>
     </div>
+    <p class="pl-petit" id="plSmsInfo" style="display:none">Après ta validation, ton opérateur t'envoie un code par SMS. Tu le saisiras ici pour terminer le paiement.</p>
     <div id="plChampsNouveau">
       <input type="text" class="ctx-input" id="plPrenom" placeholder="Ton prénom (il sert à créer ton code)" maxlength="20" autocomplete="given-name" style="margin-top:10px"/>
     </div>
@@ -258,6 +259,8 @@ function _plChoisirReseau(code, depuisMemoire) {
 function _plMajOtp() {
   const r = _plReseauChoisi();
   const zone = document.getElementById('plOtp');
+  const sms = document.getElementById('plSmsInfo');
+  if (sms) sms.style.display = r && r.otpSms ? '' : 'none';
   if (!zone) return;
   if (!r || !r.otp) { zone.style.display = 'none'; return; }
   const e = _plEtat;
@@ -348,6 +351,7 @@ async function lancerPaiementEnLigne() {
     return;
   }
   e.id = rep.id;
+  e.dernierCorps = corps; // pour « Renvoyer un code »
   e.debut = Date.now();
   // Mémorisé AVANT tout le reste : si l'app se ferme maintenant, le code sera
   // retrouvé à la prochaine ouverture.
@@ -361,11 +365,103 @@ function _plAfficherAttente(rep) {
   const lien = rep && rep.lien
     ? `<a class="btn-generate pl-btn" href="${_plEsc(rep.lien)}" target="_blank" rel="noopener noreferrer">Ouvrir la page de paiement</a>
        <p class="pl-petit">Termine le paiement sur cette page, puis reviens ici : ton code s'affichera tout seul.</p>`
-    : `<p class="pl-texte">Une demande de paiement de <strong>${_plEsc(_plFormaterNombre((rep && rep.montant) || 0) + ' ' + ((rep && (rep.devise === 'XOF' || rep.devise === 'XAF')) ? 'FCFA' : ((rep && rep.devise) || 'FCFA')))}</strong> vient d'être envoyée sur ton téléphone. Valide-la avec ton code secret.</p>`;
+    : `<p class="pl-texte">Une demande de paiement de <strong>${_plEsc(_plFormaterNombre((rep && rep.montant) || 0) + ' ' + ((rep && (rep.devise === 'XOF' || rep.devise === 'XAF')) ? 'FCFA' : ((rep && rep.devise) || 'FCFA')))}</strong> vient d'être envoyée sur ton téléphone.${rep && rep.codeSms ? '' : ' Valide-la avec ton code secret.'}</p>`;
   _plAfficher('en attente de ton paiement', e.libelle, `
     ${lien}
+    ${rep && rep.codeSms ? _plBlocCodeSms() : ''}
     <p class="pl-suivi" id="plSuivi">En attente de ta validation…</p>
     <p class="pl-petit">Tu peux fermer cette fenêtre : ton code te sera montré dès que le paiement est confirmé, même si tu quittes l'application.</p>`);
+}
+
+// ───────── Code reçu par SMS (Wizall, Coris...) ─────────
+// Après la demande de paiement, l'opérateur envoie un code par SMS : le
+// créateur le saisit ici, on le confirme, puis le vrai statut est relu. Code
+// faux ou expiré : message net, le paiement reste en attente, on peut corriger
+// ou redemander un code (« Renvoyer un code » relance une demande de paiement,
+// qui déclenche un nouveau SMS).
+const PL_RENVOI_DELAI_S = 20;
+function _plBlocCodeSms() {
+  return `<div class="pl-sms" id="plSms">
+    <p class="pl-texte">Tu vas recevoir un code par SMS. Écris-le ici pour terminer ton paiement.</p>
+    <input type="text" class="ctx-input" id="plCodeSms" placeholder="Code reçu par SMS" maxlength="12" autocomplete="one-time-code" inputmode="numeric" onkeydown="if(event.key==='Enter')_plValiderCodeSms()"/>
+    <div class="error-box" id="plSmsMsg" role="alert" style="display:none;margin-top:10px"></div>
+    <button type="button" class="btn-generate pl-btn" id="plCodeSmsBtn" onclick="_plValiderCodeSms()">Valider le code</button>
+    <button type="button" class="pl-alt pl-alt-btn" id="plRenvoyerBtn" onclick="_plRenvoyerCode()">Renvoyer un code</button>
+  </div>`;
+}
+function _plMsgSms(texte, ton) {
+  const z = document.getElementById('plSmsMsg');
+  if (!z) return;
+  z.textContent = texte || '';
+  z.style.display = texte ? 'block' : 'none';
+  z.classList.toggle('pl-info', ton === 'info');
+}
+const _PL_ERREURS_CODE_SMS = {
+  otp_refuse: 'Ce code est incorrect ou a expiré. Vérifie ton SMS, ou touche « Renvoyer un code ».',
+  code_sms_invalide: 'Écris le code tel qu\'il figure dans le SMS, sans espace.',
+  trop_de_tentatives_code: 'Trop d\'essais pour ce paiement. Touche « Renvoyer un code » pour recommencer.',
+  indisponible: 'Connexion instable, réessaie dans un instant.'
+};
+async function _plValiderCodeSms() {
+  const e = _plEtat;
+  const champ = document.getElementById('plCodeSms');
+  const btn = document.getElementById('plCodeSmsBtn');
+  if (!e || !e.id || !champ || !btn || btn.disabled) return;
+  const code = champ.value.replace(/\s+/g, '');
+  if (!code) { _plMsgSms(_PL_ERREURS_CODE_SMS.code_sms_invalide); return; }
+  btn.disabled = true;
+  btn.textContent = 'Vérification…';
+  _plMsgSms('');
+  let rep;
+  try { rep = await _plAppel({ action: 'confirmer-code', id: e.id, otp: code }); } catch (err) { rep = { ok: false, erreur: 'indisponible' }; }
+  if (_plEtat !== e) return;
+  btn.disabled = false;
+  btn.textContent = 'Valider le code';
+  if (rep && rep.ok === true && rep.statut === 'reussi' && rep.code) { _plArreterSondage(); _plAfficherSucces(rep); return; }
+  if (rep && rep.ok === true) {
+    // Code accepté mais paiement pas encore confirmé (ou échoué) : le suivi tranche tout de suite.
+    _plMsgSms('Code reçu. Nous vérifions ton paiement…', 'info');
+    _plArreterSondage();
+    _plSuivre();
+    return;
+  }
+  _plMsgSms(_PL_ERREURS_CODE_SMS[rep && rep.erreur] || 'La confirmation n\'a pas pu se faire. Réessaie ou touche « Renvoyer un code ».');
+  champ.focus();
+}
+async function _plRenvoyerCode() {
+  const e = _plEtat;
+  const btn = document.getElementById('plRenvoyerBtn');
+  if (!e || !e.dernierCorps || !btn || btn.disabled) return;
+  btn.disabled = true;
+  _plMsgSms('');
+  let rep;
+  try { rep = await _plAppel(e.dernierCorps); } catch (err) { rep = { ok: false, erreur: 'indisponible' }; }
+  if (_plEtat !== e) return;
+  if (!rep || rep.ok !== true) {
+    btn.disabled = false;
+    let message = _PL_ERREURS[rep && rep.erreur] || 'Impossible d\'envoyer un nouveau code pour le moment. Réessaie dans un instant.';
+    if (rep && rep.erreur === 'saspay_refuse' && rep.detail) message = 'Ton opérateur a refusé la demande : ' + rep.detail;
+    _plMsgSms(message);
+    return;
+  }
+  // Nouvelle demande de paiement : on suit celle-là. L'ancienne, jamais confirmée, ne débite rien.
+  e.id = rep.id;
+  e.debut = Date.now();
+  _plEcrire(PL_CLE_EN_COURS, JSON.stringify({ id: rep.id, libelle: e.libelle, ts: Date.now() }));
+  const champ = document.getElementById('plCodeSms');
+  if (champ) { champ.value = ''; champ.focus(); }
+  _plMsgSms('Un nouveau code vient d\'être envoyé par SMS. Utilise le dernier reçu.', 'info');
+  // Court délai avant un nouveau renvoi : évite de remplir le téléphone de SMS.
+  let reste = PL_RENVOI_DELAI_S;
+  const tic = () => {
+    const b = document.getElementById('plRenvoyerBtn');
+    if (!b || _plEtat !== e) return;
+    if (reste <= 0) { b.disabled = false; b.textContent = 'Renvoyer un code'; return; }
+    b.textContent = 'Renvoyer un code (' + reste + ' s)';
+    reste--;
+    setTimeout(tic, 1000);
+  };
+  tic();
 }
 
 async function _plSuivre() {
