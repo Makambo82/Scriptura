@@ -73,6 +73,9 @@ function initCustomSelect(select) {
   // plus bas), jamais les deux mécanismes sur le même <select>.
   if (!select || select.dataset.customInit === '1' || select.dataset.toggleInit === '1'
     || select.dataset.sliderInit === '1') return;
+  // Le <select> a pu être remplacé avant que l'observateur ne passe (formulaire
+  // redessiné aussitôt) : détaché du DOM, il n'y a plus rien à habiller.
+  if (!select.parentNode || !select.isConnected) return;
   select.dataset.customInit = '1';
 
   const wrap = document.createElement('div');
@@ -84,7 +87,9 @@ function initCustomSelect(select) {
   trigger.type = 'button';
   trigger.className = 'custom-select-trigger';
   trigger.setAttribute('aria-haspopup', 'listbox');
-  trigger.innerHTML = '<span class="cs-label"></span>'
+  // Logo optionnel (data-logo sur l'<option>, ex. opérateur Mobile Money au
+  // paiement) : caché tant qu'aucune option retenue n'en porte un.
+  trigger.innerHTML = '<img class="cs-logo" alt="" width="22" height="22" hidden/><span class="cs-label"></span>'
     + '<svg class="cs-chevron" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6"/></svg>';
   wrap.appendChild(trigger);
 
@@ -99,10 +104,14 @@ function initCustomSelect(select) {
   const hintTop = panel.querySelector('.custom-select-scroll-hint.top');
   const hintBottom = panel.querySelector('.custom-select-scroll-hint.bottom');
   const labelEl = trigger.querySelector('.cs-label');
+  const logoEl = trigger.querySelector('.cs-logo');
+  logoEl.addEventListener('error', function () { logoEl.hidden = true; });
 
   function majTrigger() {
     const opt = select.options[select.selectedIndex];
     labelEl.textContent = opt ? opt.textContent : '';
+    const logo = opt && opt.dataset ? (opt.dataset.logo || '') : '';
+    if (logo) { logoEl.setAttribute('src', logo); logoEl.hidden = false; } else { logoEl.removeAttribute('src'); logoEl.hidden = true; }
     trigger.classList.toggle('placeholder', !select.value);
   }
 
@@ -125,7 +134,9 @@ function initCustomSelect(select) {
       // reprise dans le libellé affiché une fois le menu refermé (majTrigger
       // plus haut ne lit que opt.textContent).
       const description = opt.dataset.description || '';
+      const logoOpt = opt.dataset.logo || '';
       item.innerHTML = '<svg class="cs-check" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7"/></svg>'
+        + (logoOpt ? '<img class="cs-logo" alt="" width="22" height="22" loading="lazy" src="' + logoOpt + '" onerror="this.style.display=\'none\'"/>' : '')
         + '<span class="cs-option-main"><span class="cs-option-label">' + (opt.textContent || '') + '</span>'
         + (description ? '<small class="cs-option-desc">' + description + '</small>' : '')
         + '</span>';

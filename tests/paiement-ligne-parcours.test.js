@@ -36,6 +36,15 @@ async function ouvrir(navigateur, baseUrl, data, { avant } = {}) {
   await page.waitForTimeout(400);
   return { page, erreursJs };
 }
+// Choix d'un réseau comme le fait le créateur : il ouvre le menu déroulant maison
+// (même format que les autres menus de l'app) puis touche une ligne.
+async function choisirReseau(page, code) {
+  await page.waitForSelector('#plReseaux .custom-select-trigger');
+  const index = await page.evaluate((c) => [...document.getElementById('plReseau').options].findIndex(o => o.value === c), code);
+  await page.click('#plReseaux .custom-select-trigger');
+  await page.click('#plReseaux .custom-select-option:nth-child(' + (index + 1) + ')');
+}
+const nomsReseaux = (page) => page.evaluate(() => [...document.getElementById('plReseau').options].filter(o => o.value).map(o => o.textContent.trim()));
 const texteModal = (page) => page.evaluate(() => document.getElementById('paiementOverlay').textContent);
 const overlayOuvert = (page) => page.evaluate(() => document.getElementById('paiementOverlay').classList.contains('active'));
 
@@ -82,15 +91,19 @@ test('parcours complet : formulaire, prix, demande envoyée sans prix du navigat
     assert.equal(await page.evaluate(() => !!document.getElementById('plNom')), false, 'plus de champ nom');
 
     await page.selectOption('#plPays', 'BJ');
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent.trim())), ['Celtiis Cash Bénin', 'MTN Bénin', 'Moov Bénin'], 'les réseaux du pays choisi');
+    assert.deepEqual(await nomsReseaux(page), ['Celtiis Cash Bénin', 'MTN Bénin', 'Moov Bénin'], 'les réseaux du pays choisi');
     assert.equal(await page.evaluate(() => document.getElementById('plIndicatif').textContent), '+229');
-    // Chaque réseau porte le logo de son opérateur, réellement chargé : [logo] MTN Bénin.
-    await page.waitForFunction(() => [...document.querySelectorAll('#plReseaux img.pl-logo')].every(i => i.complete));
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.querySelector('img').getAttribute('src'))),
+    // Un logo d'opérateur devant chaque ligne du menu : [logo] MTN Bénin.
+    assert.deepEqual(await page.evaluate(() => [...document.getElementById('plReseau').options].filter(o => o.value).map(o => o.dataset.logo)),
       ['assets/operateurs/celtiis.svg', 'assets/operateurs/mtn.svg', 'assets/operateurs/moov.svg']);
-    assert.ok(await page.evaluate(() => [...document.querySelectorAll('#plReseaux img.pl-logo')].every(i => i.naturalWidth > 0)), 'aucune image cassée');
     assert.equal(await page.evaluate(() => _plLogoReseau('nouveau_reseau_xx')), 'assets/operateurs/generique.svg', 'réseau inconnu : pastille générique');
-    await page.click('[data-reseau="mtn_bj"]');
+    await page.click('#plReseaux .custom-select-trigger');
+    await page.waitForFunction(() => [...document.querySelectorAll('#plReseaux .custom-select-option img.cs-logo')].length === 3);
+    await page.waitForFunction(() => [...document.querySelectorAll('#plReseaux .custom-select-option img.cs-logo')].every(i => i.complete && i.naturalWidth > 0));
+    await page.click('#plReseaux .custom-select-option:nth-child(3)');
+    assert.equal(await page.evaluate(() => document.getElementById('plReseau').value), 'mtn_bj', 'un tap sur la ligne choisit le réseau');
+    assert.match(await page.evaluate(() => document.querySelector('#plReseaux .custom-select-trigger').textContent), /MTN Bénin/);
+    assert.equal(await page.evaluate(() => document.querySelector('#plReseaux .custom-select-trigger .cs-logo').getAttribute('src')), 'assets/operateurs/mtn.svg', 'le logo reste visible une fois choisi');
     await page.fill('#plPrenom', 'Awa');
     await page.fill('#plTel', '97 50 50 50');
     await page.click('#plPayerBtn');
@@ -174,12 +187,12 @@ test('multi-pays : réseaux du pays choisi, indicatif, OTP Orange avec le montan
     // Côte d'Ivoire : Orange exige un code généré avant, la consigne reprend le montant.
     await page.selectOption('#plPays', 'CI');
     assert.equal(await page.evaluate(() => document.getElementById('plIndicatif').textContent), '+225');
-    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent.trim())), ['Orange Money CI', 'Wave CI']);
+    assert.deepEqual(await nomsReseaux(page), ['Orange Money CI', 'Wave CI']);
     assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), 'none', 'pas d\'OTP tant qu\'aucun réseau n\'est choisi');
-    await page.click('[data-reseau="orange_ci"]');
+    await choisirReseau(page, 'orange_ci');
     assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), '');
     assert.match(await page.evaluate(() => document.getElementById('plOtpConsigne').textContent), /#144\*82# puis option 2 pour générer le code de 6000 FCFA\./);
-    await page.click('[data-reseau="wave_ci"]');
+    await choisirReseau(page, 'wave_ci');
     assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), 'none', 'Wave n\'en demande pas');
 
     // Sans réseau ou sans pays : refus sur place, aucune demande envoyée.
@@ -190,7 +203,7 @@ test('multi-pays : réseaux du pays choisi, indicatif, OTP Orange avec le montan
 
     // Orange avec code : il part au serveur ; Wave : pas d'OTP.
     await page.selectOption('#plPays', 'CI');
-    await page.click('[data-reseau="orange_ci"]');
+    await choisirReseau(page, 'orange_ci');
     await page.fill('#plPrenom', 'Koffi'); await page.fill('#plTel', '07 07 07 07 07'); await page.fill('#plOtpCode', '482913');
     await page.click('#plPayerBtn');
     await page.waitForFunction(() => /Ton opérateur a refusé/.test(document.getElementById('paiementCorps').textContent));
@@ -200,7 +213,7 @@ test('multi-pays : réseaux du pays choisi, indicatif, OTP Orange avec le montan
     // Monnaie locale : 6000 FCFA x 15 = 90000 GNF ; le dernier pays choisi est retenu.
     await page.selectOption('#plPays', 'GN');
     assert.equal(await bouton(), 'Payer 90.000 GNF');
-    assert.equal(await page.evaluate(() => document.querySelectorAll('#plReseaux .active').length), 1, 'un seul réseau : déjà choisi');
+    assert.equal(await page.evaluate(() => document.getElementById('plReseau').value ? 1 : 0), 1, 'un seul réseau : déjà choisi');
     await page.evaluate(() => choisirPlan('creator'));
     await page.waitForSelector('#plPayerBtn');
     assert.equal(await page.evaluate(() => document.getElementById('plPays').value), 'GN', 'dernier pays retenu');
@@ -225,7 +238,7 @@ test('erreurs : message honnête, ce qui était saisi est conservé, jamais de f
     await page.evaluate(() => choisirPlan('creator'));
     await page.waitForSelector('#plPayerBtn');
     await page.fill('#plPrenom', 'Awa'); await page.fill('#plEmail', 'awa@example.com'); await page.fill('#plTel', '12');
-    await page.selectOption('#plPays', 'BJ'); await page.click('[data-reseau="mtn_bj"]');
+    await page.selectOption('#plPays', 'BJ'); await choisirReseau(page, 'mtn_bj');
     for (const [reponse, motif] of [
       [{ ok: false, erreur: 'telephone_invalide' }, /ce numéro n'a pas l'air valide/i],
       [{ ok: false, erreur: 'saspay_refuse', detail: 'Solde insuffisant.' }, /Solde insuffisant\./],

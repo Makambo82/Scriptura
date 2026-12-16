@@ -106,8 +106,8 @@ function _plPaysChoisi() {
 }
 function _plReseauChoisi() {
   const pays = _plPaysChoisi();
-  const actif = document.querySelector('#plReseaux [data-reseau].active');
-  return pays && actif ? (pays.reseaux.find(r => r.code === actif.getAttribute('data-reseau')) || null) : null;
+  const sel = document.getElementById('plReseau');
+  return pays && sel && sel.value ? (pays.reseaux.find(r => r.code === sel.value) || null) : null;
 }
 
 // ───────── Fenêtre ─────────
@@ -227,7 +227,12 @@ function _plChoisirPays(depuisMemoire) {
   }
   if (!depuisMemoire) _plEcrire('scriptura_paiement_pays', pays.code);
   if (ind) ind.textContent = '+' + pays.indicatif;
-  zone.innerHTML = pays.reseaux.map(r => `<button type="button" class="grid-btn pl-reseau-btn" data-reseau="${_plEsc(r.code)}" onclick="_plChoisirReseau('${_plEsc(r.code)}')"><img class="pl-logo" src="${_plLogoReseau(r.code)}" alt="" width="24" height="24" loading="lazy" decoding="async" onerror="this.style.display='none'"/><span>${_plEsc(r.nom)}</span></button>`).join('');
+  // Menu déroulant maison (même format que les autres menus de l'app), un logo
+  // d'opérateur devant chaque réseau : [logo] MTN Bénin.
+  zone.innerHTML = '<select id="plReseau" class="pl-select" aria-label="Ton réseau Mobile Money" onchange="_plChoisirReseau(this.value)">'
+    + '<option value="">Choisis ton réseau Mobile Money</option>'
+    + pays.reseaux.map(r => `<option value="${_plEsc(r.code)}" data-logo="${_plLogoReseau(r.code)}">${_plEsc(r.nom)}</option>`).join('')
+    + '</select>';
   zone.style.display = '';
   // Un seul réseau : déjà choisi. Sinon le dernier réseau utilisé dans ce pays.
   const memo = _plLire('scriptura_paiement_reseau_' + pays.code);
@@ -237,9 +242,10 @@ function _plChoisirPays(depuisMemoire) {
 }
 
 function _plChoisirReseau(code, depuisMemoire) {
-  document.querySelectorAll('#plReseaux [data-reseau]').forEach(b => b.classList.toggle('active', b.getAttribute('data-reseau') === code));
+  const sel = document.getElementById('plReseau');
+  if (sel && sel.value !== code) sel.value = code || '';
   const pays = _plPaysChoisi();
-  if (pays && !depuisMemoire) _plEcrire('scriptura_paiement_reseau_' + pays.code, code);
+  if (pays && code && !depuisMemoire) _plEcrire('scriptura_paiement_reseau_' + pays.code, code);
   _plMajOtp();
   _plMajPrix();
 }
