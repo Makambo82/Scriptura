@@ -21,7 +21,7 @@ const PL_ATTENTE_MAX_MS = 4 * 60 * 1000;
 const PL_VALIDITE_REPRISE_MS = 48 * 60 * 60 * 1000;
 const PL_WHATSAPP = 'https://wa.me/22995056424?text=';
 
-let _plOptions = null;          // { disponible, reseaux } ; null tant qu'on ne sait pas
+let _plOptions = null;          // { disponible, pays: [{ code, nom, devise, indicatif, taux, reseaux }], fraisMode } ; null tant qu'on ne sait pas
 let _plEtat = null;             // { type, plan, qte, libelle, codeExistant, id, minuteur, debut }
 
 function _plEsc(t) {
@@ -48,7 +48,7 @@ async function chargerOptionsPaiement() {
   if (_plOptions) return _plOptions;
   try {
     const j = await _plAppel({ action: 'options' });
-    if (j && j.ok === true) _plOptions = { disponible: !!j.disponible, reseaux: Array.isArray(j.reseaux) ? j.reseaux : [] };
+    if (j && j.ok === true) _plOptions = { disponible: !!j.disponible, pays: Array.isArray(j.pays) ? j.pays : [], fraisMode: j.fraisMode || 'DEDUCTED' };
   } catch (e) { /* réseau : on retentera à l'ouverture de la fenêtre */ }
   return _plOptions;
 }
@@ -69,15 +69,35 @@ function _plDateFr(iso) {
   return isNaN(d.getTime()) ? String(iso) : d.toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 }
 
-function _plFormaterFcfa(n) {
-  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' FCFA';
+function _plFormaterNombre(n) {
+  return String(n).replace(/\B(?=(\d{3})+(?!\d))/g, '.');
 }
+function _plFormaterFcfa(n) { return _plFormaterNombre(n) + ' FCFA'; }
 
-// Prix affichés, miroir de ceux du serveur (api/_lib/paiements.js).
+// Prix FCFA affichés, miroir de ceux du serveur (api/_lib/paiements.js).
 function _plPrix(etat, avecCodeExistant, planExistant) {
   if (etat.type === 'abonnement') return etat.plan === 'pro' ? 10000 : 6000;
   const grille = (avecCodeExistant && planExistant === 'creator') ? { 1: 2500, 2: 4000, 3: 6000 } : { 1: 3500, 2: 6000, 3: 9000 };
   return grille[etat.qte] || 0;
+}
+
+// Prix dans la monnaie du pays choisi : identique en FCFA (XOF et XAF sont à
+// parité) ; autre monnaie = prix FCFA x taux arrondi à la centaine, comme le
+// serveur (api/_lib/saspay-catalogue.js, prixEnDevise).
+function _plPrixPays(prixFcfa, pays) {
+  if (!pays || pays.devise === 'XOF' || pays.devise === 'XAF') return { montant: prixFcfa, libelle: 'FCFA' };
+  return { montant: Math.max(100, Math.round((prixFcfa * (pays.taux || 1)) / 100) * 100), libelle: pays.devise };
+}
+
+function _plPaysChoisi() {
+  const sel = document.getElementById('plPays');
+  const code = sel ? sel.value : '';
+  return ((_plOptions && _plOptions.pays) || []).find(p => p.code === code) || null;
+}
+function _plReseauChoisi() {
+  const pays = _plPaysChoisi();
+  const actif = document.querySelector('#plReseaux [data-reseau].active');
+  return pays && actif ? (pays.reseaux.find(r => r.code === actif.getAttribute('data-reseau')) || null) : null;
 }
 
 // ───────── Fenêtre ─────────
@@ -128,7 +148,7 @@ async function ouvrirPaiementEnLigne({ type, plan, qte }) {
   _plAfficher('paiement sécurisé', _plEtat.libelle, '<p class="gen-note">Un instant…</p>');
   const options = await chargerOptionsPaiement();
   if (!_plEtat) return; // fenêtre fermée entre-temps
-  if (!options || !options.disponible || !options.reseaux.length) {
+  if (!options || !options.disponible || !Array.isArray(options.pays) || !options.pays.length) {
     _plAfficherIndisponible();
     return;
   }
@@ -147,27 +167,88 @@ function _plAfficherFormulaire(message) {
   // Renouvellement d'un abonnement (Creator/Pro) ou ajout de jetons à un code :
   // proposé quand le créateur est déjà connu sur cet appareil.
   const peutReutiliser = !!compte && (e.type === 'abonnement' ? compte.abonne : compte.plan !== 'pro');
-  const reseaux = (_plOptions && _plOptions.reseaux) || [];
-  const reseauHtml = reseaux.length === 1
-    ? `<input type="hidden" id="plReseau" value="${_plEsc(reseaux[0].code)}"/><p class="pl-reseau">${_plEsc(reseaux[0].libelle)}</p>`
-    : `<select class="ctx-input" id="plReseau" style="margin-top:8px">${reseaux.map(r => `<option value="${_plEsc(r.code)}">${_plEsc(r.libelle)}</option>`).join('')}</select>`;
+  const pays = (_plOptions && _plOptions.pays) || [];
   const reutiliser = peutReutiliser ? `
     <label class="pl-case"><input type="checkbox" id="plReutiliser" checked onchange="_plMajPrix()"/>
       <span>${e.type === 'abonnement' ? 'Renouveler mon abonnement actuel' : 'Ajouter les jetons à mon code actuel'} <strong>${_plEsc(compte.code)}</strong></span></label>` : '';
+  const fraisAjoutes = _plOptions && _plOptions.fraisMode === 'ADD_ON'
+    ? '<p class="pl-petit">Des frais de l\'opérateur s\'ajoutent au prix : ils sont indiqués par ton opérateur avant que tu valides.</p>' : '';
   _plAfficher('paiement sécurisé', e.libelle, `
     ${message ? `<div class="error-box" style="display:block;margin-bottom:12px">${_plEsc(message)}</div>` : ''}
-    <p class="pl-texte">Tu reçois une demande de paiement sur ton téléphone Mobile Money. Tu la valides avec ton code secret, et ton accès s'ouvre aussitôt.</p>
+    <p class="pl-texte">Choisis ton pays et ton réseau Mobile Money. Tu reçois une demande de paiement sur ton téléphone, tu la valides avec ton code secret, et ton accès s'ouvre aussitôt.</p>
     ${reutiliser}
+    <select id="plPays" class="pl-select" onchange="_plChoisirPays()" aria-label="Ton pays">
+      <option value="">Choisis ton pays</option>
+      ${pays.map(p => `<option value="${_plEsc(p.code)}">${_plEsc(p.nom)}</option>`).join('')}
+    </select>
+    <div id="plReseaux" class="pl-reseaux" style="display:none"></div>
+    <div id="plOtp" class="pl-otp" style="display:none">
+      <p class="pl-petit" id="plOtpConsigne" style="margin:0 0 8px"></p>
+      <input type="text" class="ctx-input" id="plOtpCode" placeholder="Ton code de paiement" maxlength="12" autocomplete="one-time-code" inputmode="numeric"/>
+    </div>
     <div id="plChampsNouveau">
       <input type="text" class="ctx-input" id="plPrenom" placeholder="Ton prénom (il sert à créer ton code)" maxlength="20" autocomplete="given-name" style="margin-top:10px"/>
     </div>
-    <input type="text" class="ctx-input" id="plNom" placeholder="Ton nom" maxlength="40" autocomplete="family-name" style="margin-top:8px"/>
-    <input type="email" class="ctx-input" id="plEmail" placeholder="Ton e-mail" maxlength="120" autocomplete="email" inputmode="email" style="margin-top:8px"/>
-    <input type="tel" class="ctx-input" id="plTel" placeholder="Ton numéro Mobile Money" maxlength="24" autocomplete="tel" inputmode="tel" style="margin-top:8px"/>
-    ${reseauHtml}
+    <div class="pl-tel" style="margin-top:8px">
+      <span class="pl-indicatif" id="plIndicatif">+</span>
+      <input type="tel" class="ctx-input" id="plTel" placeholder="Ton numéro Mobile Money" maxlength="24" autocomplete="tel-national" inputmode="tel"/>
+    </div>
+    <input type="email" class="ctx-input" id="plEmail" placeholder="E-mail (facultatif, pour un reçu)" maxlength="120" autocomplete="email" inputmode="email" style="margin-top:8px"/>
+    ${fraisAjoutes}
     <button type="button" class="btn-generate pl-btn" id="plPayerBtn" onclick="lancerPaiementEnLigne()"></button>
     <a class="pl-alt" href="${_plLienWhatsApp()}" target="_blank" rel="noopener noreferrer">Je préfère payer via WhatsApp</a>`);
+  // Dernier pays choisi : retrouvé d'une fois sur l'autre.
+  const dernier = _plLire('scriptura_paiement_pays');
+  if (dernier && pays.some(p => p.code === dernier)) document.getElementById('plPays').value = dernier;
+  _plChoisirPays(true);
+}
+
+// Un pays est choisi : on affiche SES réseaux et SON indicatif.
+function _plChoisirPays(depuisMemoire) {
+  const pays = _plPaysChoisi();
+  const zone = document.getElementById('plReseaux');
+  const ind = document.getElementById('plIndicatif');
+  if (!zone) return;
+  if (!pays) {
+    zone.style.display = 'none'; zone.innerHTML = '';
+    if (ind) ind.textContent = '+';
+    _plMajOtp(); _plMajPrix();
+    return;
+  }
+  if (!depuisMemoire) _plEcrire('scriptura_paiement_pays', pays.code);
+  if (ind) ind.textContent = '+' + pays.indicatif;
+  zone.innerHTML = pays.reseaux.map(r => `<button type="button" class="grid-btn pl-reseau-btn" data-reseau="${_plEsc(r.code)}" onclick="_plChoisirReseau('${_plEsc(r.code)}')">${_plEsc(r.nom)}</button>`).join('');
+  zone.style.display = '';
+  // Un seul réseau : déjà choisi. Sinon le dernier réseau utilisé dans ce pays.
+  const memo = _plLire('scriptura_paiement_reseau_' + pays.code);
+  const initial = pays.reseaux.length === 1 ? pays.reseaux[0].code : (pays.reseaux.some(r => r.code === memo) ? memo : null);
+  if (initial) _plChoisirReseau(initial, true);
+  else { _plMajOtp(); _plMajPrix(); }
+}
+
+function _plChoisirReseau(code, depuisMemoire) {
+  document.querySelectorAll('#plReseaux [data-reseau]').forEach(b => b.classList.toggle('active', b.getAttribute('data-reseau') === code));
+  const pays = _plPaysChoisi();
+  if (pays && !depuisMemoire) _plEcrire('scriptura_paiement_reseau_' + pays.code, code);
+  _plMajOtp();
   _plMajPrix();
+}
+
+// Réseau qui exige un code généré AVANT de payer (Orange Money CI et Burkina) :
+// on affiche la consigne de SasPay, avec le montant à la place de {amount}.
+function _plMajOtp() {
+  const r = _plReseauChoisi();
+  const zone = document.getElementById('plOtp');
+  if (!zone) return;
+  if (!r || !r.otp) { zone.style.display = 'none'; return; }
+  const e = _plEtat;
+  const compte = _plCompteActuel();
+  const coche = document.getElementById('plReutiliser');
+  const reutilise = !!(coche && coche.checked && compte);
+  const p = _plPrixPays(_plPrix(e, reutilise, compte ? compte.plan : null), _plPaysChoisi());
+  const consigne = (r.otpInstructions || 'Génère ton code de paiement sur ton téléphone avant de payer.').replace(/\{amount\}/g, String(p.montant));
+  document.getElementById('plOtpConsigne').textContent = consigne;
+  zone.style.display = '';
 }
 
 function _plMajPrix() {
@@ -178,26 +259,20 @@ function _plMajPrix() {
   const reutilise = !!(coche && coche.checked && compte);
   const champs = document.getElementById('plChampsNouveau');
   if (champs) champs.style.display = reutilise ? 'none' : '';
-  const prix = _plPrix(e, reutilise, compte ? compte.plan : null);
+  const p = _plPrixPays(_plPrix(e, reutilise, compte ? compte.plan : null), _plPaysChoisi());
   const btn = document.getElementById('plPayerBtn');
-  if (btn) btn.textContent = 'Payer ' + _plFormaterFcfa(prix);
-}
-
-// Numéro saisi → format international. Sans « + » ni « 00 », on suppose le Bénin
-// (+229) : « 01 97 50 50 50 » devient « +229 01 97 50 50 50 ».
-function _plNormaliserTel(brut) {
-  let t = String(brut || '').replace(/[\s.\-()]/g, '');
-  if (t.startsWith('00')) t = '+' + t.slice(2);
-  if (!t.startsWith('+')) t = '+229' + t;
-  return t;
+  if (btn) btn.textContent = 'Payer ' + _plFormaterNombre(p.montant) + ' ' + p.libelle;
+  _plMajOtp();
 }
 
 const _PL_ERREURS = {
   prenom_invalide: 'Indique ton prénom (des lettres seulement).',
-  nom_invalide: 'Indique ton nom.',
-  email_invalide: 'Indique une adresse e-mail valide.',
-  telephone_invalide: 'Ce numéro n\'a pas l\'air valide. Écris-le en entier, avec l\'indicatif si tu l\'as, par exemple +229 01 97 50 50 50.',
-  reseau_invalide: 'Ce réseau n\'est pas disponible.',
+  email_invalide: 'Cette adresse e-mail n\'a pas l\'air valide. Tu peux aussi la laisser vide.',
+  telephone_invalide: 'Ce numéro n\'a pas l\'air valide. Écris-le en entier, comme sur ton téléphone.',
+  pays_invalide: 'Choisis ton pays dans la liste.',
+  reseau_invalide: 'Choisis ton réseau Mobile Money.',
+  otp_requis: 'Ce réseau demande d\'abord un code de paiement : suis la consigne affichée, puis écris le code reçu.',
+  devise_non_prise_en_charge: 'Le paiement en ligne n\'est pas encore possible dans ce pays. Passe par WhatsApp.',
   plan_inferieur: 'Ton code a déjà le plan Pro : un paiement Creator ne peut pas le rétrograder.',
   pack_non_propose_au_pro: 'Le plan Pro inclut déjà ses analyses : pas besoin de pack de jetons.',
   code_jeton_non_renouvelable: 'Ton code actuel est un code jeton : pour t\'abonner, décoche « renouveler » et crée un nouveau code.',
@@ -215,18 +290,33 @@ async function lancerPaiementEnLigne() {
   const compte = _plCompteActuel();
   const coche = document.getElementById('plReutiliser');
   const reutilise = !!(coche && coche.checked && compte);
+  const pays = _plPaysChoisi();
+  const reseau = _plReseauChoisi();
+  const memo = { pays: pays ? pays.code : '', reseau: reseau ? reseau.code : '', prenom: val('plPrenom'), tel: val('plTel'), email: val('plEmail'), otp: val('plOtpCode'), coche: reutilise };
+  const reafficher = (message) => {
+    _plAfficherFormulaire(message);
+    // On remet ce qui était saisi : une faute de frappe ne fait pas tout retaper.
+    const remettre = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
+    if (memo.pays) { document.getElementById('plPays').value = memo.pays; _plChoisirPays(true); if (memo.reseau) _plChoisirReseau(memo.reseau, true); }
+    remettre('plPrenom', memo.prenom); remettre('plTel', memo.tel); remettre('plEmail', memo.email); remettre('plOtpCode', memo.otp);
+    const c2 = document.getElementById('plReutiliser'); if (c2) { c2.checked = memo.coche; _plMajPrix(); }
+  };
+  // Contrôles simples avant d'appeler le serveur (le serveur revérifie tout).
+  if (!pays) return reafficher(_PL_ERREURS.pays_invalide);
+  if (!reseau) return reafficher(_PL_ERREURS.reseau_invalide);
 
   const corps = {
     action: 'creer',
     plan: e.type === 'abonnement' ? e.plan : 'jeton',
     qte: e.type === 'pack' ? e.qte : 1,
-    prenom: reutilise ? '' : val('plPrenom'),
-    nom: val('plNom'), email: val('plEmail'),
-    telephone: _plNormaliserTel(val('plTel')),
-    reseau: val('plReseau'),
+    prenom: reutilise ? '' : memo.prenom,
+    email: memo.email,
+    // Le numéro est complété par l'indicatif du pays CÔTÉ SERVEUR.
+    telephone: memo.tel,
+    pays: pays.code, reseau: reseau.code,
+    otp: reseau.otp ? memo.otp : '',
     codeExistant: reutilise ? compte.code : ''
   };
-  const memo = { prenom: val('plPrenom'), nom: val('plNom'), email: val('plEmail'), tel: val('plTel'), coche: reutilise };
   btn.disabled = true;
   btn.textContent = 'Envoi de la demande…';
   let rep;
@@ -235,11 +325,7 @@ async function lancerPaiementEnLigne() {
   if (!rep || rep.ok !== true) {
     let message = _PL_ERREURS[rep && rep.erreur] || 'Le paiement n\'a pas pu démarrer. Réessaie ou passe par WhatsApp.';
     if (rep && rep.erreur === 'saspay_refuse' && rep.detail) message = 'Ton opérateur a refusé la demande : ' + rep.detail;
-    _plAfficherFormulaire(message);
-    // On remet ce qui était saisi : une faute de frappe ne fait pas tout retaper.
-    const remettre = (id, v) => { const el = document.getElementById(id); if (el && v) el.value = v; };
-    remettre('plPrenom', memo.prenom); remettre('plNom', memo.nom); remettre('plEmail', memo.email); remettre('plTel', memo.tel);
-    const c2 = document.getElementById('plReutiliser'); if (c2) { c2.checked = memo.coche; _plMajPrix(); }
+    reafficher(message);
     return;
   }
   e.id = rep.id;
@@ -256,7 +342,7 @@ function _plAfficherAttente(rep) {
   const lien = rep && rep.lien
     ? `<a class="btn-generate pl-btn" href="${_plEsc(rep.lien)}" target="_blank" rel="noopener noreferrer">Ouvrir la page de paiement</a>
        <p class="pl-petit">Termine le paiement sur cette page, puis reviens ici : ton code s'affichera tout seul.</p>`
-    : `<p class="pl-texte">Une demande de paiement de <strong>${_plEsc(_plFormaterFcfa((rep && rep.montant) || 0))}</strong> vient d'être envoyée sur ton téléphone. Valide-la avec ton code secret.</p>`;
+    : `<p class="pl-texte">Une demande de paiement de <strong>${_plEsc(_plFormaterNombre((rep && rep.montant) || 0) + ' ' + ((rep && (rep.devise === 'XOF' || rep.devise === 'XAF')) ? 'FCFA' : ((rep && rep.devise) || 'FCFA')))}</strong> vient d'être envoyée sur ton téléphone. Valide-la avec ton code secret.</p>`;
   _plAfficher('en attente de ton paiement', e.libelle, `
     ${lien}
     <p class="pl-suivi" id="plSuivi">En attente de ta validation…</p>

@@ -9,6 +9,19 @@ const { demarrerServeur } = require('./helpers/serveur');
 const { lancerNavigateur } = require('./helpers/navigateur');
 const { poserMocksReseau } = require('./helpers/mocks');
 
+const PAYS_TEST = [
+  { code: 'BJ', nom: 'Bénin', devise: 'XOF', indicatif: '229', taux: 1, reseaux: [
+    { code: 'celtiis_bj', nom: 'Celtiis Cash Bénin', otp: false, otpInstructions: '' },
+    { code: 'mtn_bj', nom: 'MTN Bénin', otp: false, otpInstructions: '' },
+    { code: 'moov_bj', nom: 'Moov Bénin', otp: false, otpInstructions: '' }] },
+  { code: 'CI', nom: "Côte d'Ivoire", devise: 'XOF', indicatif: '225', taux: 1, reseaux: [
+    { code: 'orange_ci', nom: 'Orange Money CI', otp: true, otpInstructions: 'Composez #144*82# puis option 2 pour générer le code de {amount} FCFA.' },
+    { code: 'wave_ci', nom: 'Wave CI', otp: false, otpInstructions: '' }] },
+  { code: 'GN', nom: 'Guinée', devise: 'GNF', indicatif: '224', taux: 15, reseaux: [
+    { code: 'mtn_gn', nom: 'MTN Guinée', otp: false, otpInstructions: '' }] }
+];
+const OPTIONS = { ok: true, disponible: true, fraisMode: 'DEDUCTED', pays: PAYS_TEST };
+
 async function ouvrir(navigateur, baseUrl, data, { avant } = {}) {
   const page = await navigateur.newPage({ viewport: { width: 414, height: 900 } });
   const erreursJs = [];
@@ -30,7 +43,7 @@ test('paiement en ligne indisponible : « Choisir Creator » ouvre WhatsApp comm
   const { baseUrl, arreter } = await demarrerServeur();
   const navigateur = await lancerNavigateur();
   try {
-    const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (b) => b.resource === 'paiement' ? { ok: true, disponible: false, reseaux: [] } : undefined);
+    const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (b) => b.resource === 'paiement' ? { ok: true, disponible: false, pays: [] } : undefined);
     await page.waitForFunction(() => _plOptions && _plOptions.disponible === false);
     await page.evaluate(() => choisirPlan('creator'));
     assert.equal(await overlayOuvert(page), false);
@@ -52,7 +65,7 @@ test('parcours complet : formulaire, prix, demande envoyée sans prix du navigat
     const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (b) => {
       if (b.resource !== 'paiement') return undefined;
       envoyes.push(b);
-      if (b.action === 'options') return { ok: true, disponible: true, reseaux: [{ code: 'mtn_bj', libelle: 'MTN Mobile Money' }] };
+      if (b.action === 'options') return OPTIONS;
       if (b.action === 'creer') return { ok: true, id: '11111111-2222-3333-4444-555555555555', statut: 'pending', lien: null, montant: 10000, devise: 'XOF' };
       if (b.action === 'statut') { statuts++; return statuts < 2 ? { ok: true, statut: 'en_attente', code: null } : { ok: true, statut: 'reussi', code: 'AWAK7M2', plan: 'pro', expireLe: '2027-01-30', jetons: null, montant: 10000 }; }
       return undefined;
@@ -63,19 +76,25 @@ test('parcours complet : formulaire, prix, demande envoyée sans prix du navigat
     await page.evaluate(() => choisirPlan('pro'));
     await page.waitForSelector('#plPayerBtn');
     assert.equal(await page.evaluate(() => document.getElementById('plPayerBtn').textContent), 'Payer 10.000 FCFA');
-    assert.match(await texteModal(page), /MTN Mobile Money/);
+    assert.equal(await page.evaluate(() => document.getElementById('plReseaux').style.display), 'none', 'pas de réseau tant qu\'aucun pays n\'est choisi');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plPays option')].map(o => o.textContent)), ['Choisis ton pays', 'Bénin', "Côte d'Ivoire", 'Guinée']);
     assert.ok(!/—/.test(await texteModal(page)), 'jamais de tiret cadratin');
+    assert.equal(await page.evaluate(() => !!document.getElementById('plNom')), false, 'plus de champ nom');
 
+    await page.selectOption('#plPays', 'BJ');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent)), ['Celtiis Cash Bénin', 'MTN Bénin', 'Moov Bénin'], 'les réseaux du pays choisi');
+    assert.equal(await page.evaluate(() => document.getElementById('plIndicatif').textContent), '+229');
+    await page.click('[data-reseau="mtn_bj"]');
     await page.fill('#plPrenom', 'Awa');
-    await page.fill('#plNom', 'Sossou');
-    await page.fill('#plEmail', 'awa@example.com');
     await page.fill('#plTel', '97 50 50 50');
     await page.click('#plPayerBtn');
     await page.waitForFunction(() => /vient d'être envoyée/.test(document.getElementById('paiementCorps').textContent));
 
     const creation = envoyes.find(b => b.action === 'creer');
     assert.equal(creation.plan, 'pro');
-    assert.equal(creation.telephone, '+22997505050', 'sans indicatif, le Bénin est supposé');
+    assert.equal(creation.telephone, '97 50 50 50', 'le serveur ajoute l\'indicatif du pays choisi');
+    assert.equal(creation.pays, 'BJ');
+    assert.equal(creation.otp, '', 'pas d\'OTP sur MTN Bénin');
     assert.equal(creation.reseau, 'mtn_bj');
     assert.ok(!('montant' in creation) && !('prix' in creation) && !('amount' in creation), 'aucun prix envoyé par le navigateur');
     assert.ok(await page.evaluate(() => localStorage.getItem('scriptura_paiement_en_cours')), 'paiement en cours mémorisé');
@@ -98,14 +117,14 @@ test('prix affichés : Creator 6.000, jetons au tarif visiteur, tarif Creator si
   const navigateur = await lancerNavigateur();
   try {
     const { page } = await ouvrir(navigateur, baseUrl, (b) => b.resource === 'paiement' && b.action === 'options'
-      ? { ok: true, disponible: true, reseaux: [{ code: 'mtn_bj', libelle: 'MTN' }, { code: 'moov_bj', libelle: 'Moov Money' }] } : undefined);
+      ? OPTIONS : undefined);
     await page.waitForFunction(() => _plOptions && _plOptions.disponible);
     const prix = () => page.evaluate(() => document.getElementById('plPayerBtn').textContent);
 
     await page.evaluate(() => ouvrirPaiementEnLigne({ type: 'pack', qte: 2 }));
     await page.waitForSelector('#plPayerBtn');
     assert.equal(await prix(), 'Payer 6.000 FCFA', '2 jetons pour un visiteur');
-    assert.equal(await page.evaluate(() => document.querySelectorAll('#plReseau option').length), 2, 'plusieurs réseaux : une liste');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#plPays option').length), 4, 'un menu de pays, les réseaux apparaissent après le choix');
     assert.equal(await page.evaluate(() => !!document.getElementById('plReutiliser')), false, 'pas connu : pas de renouvellement proposé');
 
     // Abonné Creator connu sur l'appareil : ajout à son code, tarif Creator.
@@ -130,6 +149,61 @@ test('prix affichés : Creator 6.000, jetons au tarif visiteur, tarif Creator si
   } finally { await navigateur.close(); await arreter(); }
 });
 
+test('multi-pays : réseaux du pays choisi, indicatif, OTP Orange avec le montant, prix en monnaie locale, dernier choix retenu', async () => {
+  const { baseUrl, arreter } = await demarrerServeur();
+  const navigateur = await lancerNavigateur();
+  try {
+    const envoyes = [];
+    const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (b) => {
+      if (b.resource !== 'paiement') return undefined;
+      if (b.action === 'options') return OPTIONS;
+      if (b.action === 'creer') { envoyes.push(b); return { ok: false, erreur: 'saspay_refuse', detail: 'test' }; }
+      return undefined;
+    });
+    await page.waitForFunction(() => _plOptions && _plOptions.disponible);
+    await page.evaluate(() => choisirPlan('creator'));
+    await page.waitForSelector('#plPayerBtn');
+    const bouton = () => page.evaluate(() => document.getElementById('plPayerBtn').textContent);
+
+    // Côte d'Ivoire : Orange exige un code généré avant, la consigne reprend le montant.
+    await page.selectOption('#plPays', 'CI');
+    assert.equal(await page.evaluate(() => document.getElementById('plIndicatif').textContent), '+225');
+    assert.deepEqual(await page.evaluate(() => [...document.querySelectorAll('#plReseaux [data-reseau]')].map(b => b.textContent)), ['Orange Money CI', 'Wave CI']);
+    assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), 'none', 'pas d\'OTP tant qu\'aucun réseau n\'est choisi');
+    await page.click('[data-reseau="orange_ci"]');
+    assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), '');
+    assert.match(await page.evaluate(() => document.getElementById('plOtpConsigne').textContent), /#144\*82# puis option 2 pour générer le code de 6000 FCFA\./);
+    await page.click('[data-reseau="wave_ci"]');
+    assert.equal(await page.evaluate(() => document.getElementById('plOtp').style.display), 'none', 'Wave n\'en demande pas');
+
+    // Sans réseau ou sans pays : refus sur place, aucune demande envoyée.
+    await page.selectOption('#plPays', '');
+    await page.click('#plPayerBtn');
+    await page.waitForFunction(() => /Choisis ton pays/.test(document.getElementById('paiementCorps').textContent));
+    assert.equal(envoyes.length, 0);
+
+    // Orange avec code : il part au serveur ; Wave : pas d'OTP.
+    await page.selectOption('#plPays', 'CI');
+    await page.click('[data-reseau="orange_ci"]');
+    await page.fill('#plPrenom', 'Koffi'); await page.fill('#plTel', '07 07 07 07 07'); await page.fill('#plOtpCode', '482913');
+    await page.click('#plPayerBtn');
+    await page.waitForFunction(() => /Ton opérateur a refusé/.test(document.getElementById('paiementCorps').textContent));
+    assert.deepEqual([envoyes[0].pays, envoyes[0].reseau, envoyes[0].otp, envoyes[0].telephone], ['CI', 'orange_ci', '482913', '07 07 07 07 07']);
+    assert.equal(await page.evaluate(() => document.getElementById('plOtpCode').value), '482913', 'le code saisi est conservé après une erreur');
+
+    // Monnaie locale : 6000 FCFA x 15 = 90000 GNF ; le dernier pays choisi est retenu.
+    await page.selectOption('#plPays', 'GN');
+    assert.equal(await bouton(), 'Payer 90.000 GNF');
+    assert.equal(await page.evaluate(() => document.querySelectorAll('#plReseaux .active').length), 1, 'un seul réseau : déjà choisi');
+    await page.evaluate(() => choisirPlan('creator'));
+    await page.waitForSelector('#plPayerBtn');
+    assert.equal(await page.evaluate(() => document.getElementById('plPays').value), 'GN', 'dernier pays retenu');
+    assert.equal(await bouton(), 'Payer 90.000 GNF');
+    assert.ok(!/—/.test(await texteModal(page)));
+    if (erreursJs.length) throw new Error('Exceptions JS : ' + erreursJs.join(' | '));
+  } finally { await navigateur.close(); await arreter(); }
+});
+
 test('erreurs : message honnête, ce qui était saisi est conservé, jamais de faux succès', async () => {
   const { baseUrl, arreter } = await demarrerServeur();
   const navigateur = await lancerNavigateur();
@@ -137,14 +211,15 @@ test('erreurs : message honnête, ce qui était saisi est conservé, jamais de f
     let reponseCreer = { ok: false, erreur: 'telephone_invalide' };
     const { page, erreursJs } = await ouvrir(navigateur, baseUrl, (b) => {
       if (b.resource !== 'paiement') return undefined;
-      if (b.action === 'options') return { ok: true, disponible: true, reseaux: [{ code: 'mtn_bj', libelle: 'MTN' }] };
+      if (b.action === 'options') return OPTIONS;
       if (b.action === 'creer') return reponseCreer;
       return undefined;
     });
     await page.waitForFunction(() => _plOptions && _plOptions.disponible);
     await page.evaluate(() => choisirPlan('creator'));
     await page.waitForSelector('#plPayerBtn');
-    await page.fill('#plPrenom', 'Awa'); await page.fill('#plNom', 'Sossou'); await page.fill('#plEmail', 'awa@example.com'); await page.fill('#plTel', '12');
+    await page.fill('#plPrenom', 'Awa'); await page.fill('#plEmail', 'awa@example.com'); await page.fill('#plTel', '12');
+    await page.selectOption('#plPays', 'BJ'); await page.click('[data-reseau="mtn_bj"]');
     for (const [reponse, motif] of [
       [{ ok: false, erreur: 'telephone_invalide' }, /ce numéro n'a pas l'air valide/i],
       [{ ok: false, erreur: 'saspay_refuse', detail: 'Solde insuffisant.' }, /Solde insuffisant\./],
@@ -170,7 +245,7 @@ test('REPRISE : le client qui a fermé l\'app après avoir payé retrouve son co
     const avant = (memo) => `try { localStorage.setItem('scriptura_paiement_en_cours', ${JSON.stringify(JSON.stringify(memo))}); } catch (e) {}`;
     const serveur = (statut) => (b) => {
       if (b.resource !== 'paiement') return undefined;
-      if (b.action === 'options') return { ok: true, disponible: true, reseaux: [{ code: 'mtn_bj', libelle: 'MTN' }] };
+      if (b.action === 'options') return OPTIONS;
       if (b.action === 'statut') return statut;
       return undefined;
     };

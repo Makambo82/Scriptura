@@ -28,7 +28,7 @@ async function appel(handler, corps, ip = '1.2.3.4') {
   await handler({ method: 'POST', headers: { 'x-forwarded-for': ip }, query: {}, body: { resource: 'paiement', ...corps } }, res);
   return res.corpsRecu;
 }
-const FORMULAIRE = { plan: 'creator', prenom: 'Awa', nom: 'Sossou', email: 'awa@example.com', telephone: '+22997505050', reseau: 'mtn_bj' };
+const FORMULAIRE = { plan: 'creator', prenom: 'Awa', telephone: '97505050', pays: 'BJ', reseau: 'mtn_bj' };
 
 test('options : disponible avec les réseaux, prix décidés côté serveur ; coupé par l\'interrupteur ou sans clé : indisponible', async () => {
   const { env } = mondeAvecLimites();
@@ -36,17 +36,25 @@ test('options : disponible avec les réseaux, prix décidés côté serveur ; co
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     let o = await appel(handler, { action: 'options' });
-    assert.deepEqual([o.ok, o.disponible, o.devise, o.pays], [true, true, 'XOF', 'BJ']);
-    assert.deepEqual(o.reseaux, [{ code: 'mtn_bj', libelle: 'MTN Mobile Money' }]);
+    assert.deepEqual([o.ok, o.disponible, o.fraisMode], [true, true, 'DEDUCTED']);
+    assert.deepEqual(o.pays.map(p => p.code), ['BJ', 'CI'], 'seuls les pays francophones aux réseaux utilisables (Ghana écarté)');
+    const bj = o.pays[0];
+    assert.deepEqual([bj.nom, bj.devise, bj.indicatif], ['Bénin', 'XOF', '229']);
+    assert.deepEqual(bj.reseaux.map(r => r.code), ['celtiis_bj', 'moov_bj', 'mtn_bj']);
+    const ci = o.pays[1];
+    const orange = ci.reseaux.find(r => r.code === 'orange_ci');
+    assert.equal(orange.otp, true);
+    assert.match(orange.otpInstructions, /#144\*82#/);
+    assert.ok(!JSON.stringify(o).includes('tiers') && !JSON.stringify(o).includes('sk_test'), 'rien d\'interne ne sort');
 
-    process.env.SASPAY_RESEAUX = 'mtn_bj:MTN MoMo, moov_bj:Moov Money, MAUVAIS CODE:x';
+    process.env.SASPAY_RESEAUX_EXCLUS = 'moov_bj';
     o = await appel(handler, { action: 'options' });
-    assert.deepEqual(o.reseaux.map(r => r.code), ['mtn_bj', 'moov_bj'], 'réseaux configurables, codes invalides écartés');
-    delete process.env.SASPAY_RESEAUX;
+    assert.deepEqual(o.pays[0].reseaux.map(r => r.code), ['celtiis_bj', 'mtn_bj'], 'un réseau problématique se masque sans redéployer');
+    delete process.env.SASPAY_RESEAUX_EXCLUS;
 
     process.env.SASPAY_DESACTIVER = '1';
     o = await appel(handler, { action: 'options' });
-    assert.deepEqual([o.disponible, o.reseaux], [false, []]);
+    assert.deepEqual([o.disponible, o.pays], [false, []]);
     assert.deepEqual(await appel(handler, { action: 'creer', ...FORMULAIRE }), { ok: false, erreur: 'paiement_indisponible' }, 'aucun détail technique côté public');
     assert.deepEqual(await appel(handler, { action: 'statut', id: '11111111-2222-3333-4444-555555555555' }), { ok: false, erreur: 'paiement_indisponible' });
     delete process.env.SASPAY_DESACTIVER;
@@ -65,6 +73,7 @@ test('parcours complet SANS COMPTE : création, attente, SUCCESS, code d\'accès
     assert.equal(c.ok, true);
     assert.equal(c.montant, 6000, 'le prix du serveur, jamais celui du navigateur');
     assert.equal(etat.corpsCreation.country, 'BJ');
+    assert.equal(etat.corpsCreation.customer.phone, '+22997505050');
     assert.ok(!('code' in c) && !JSON.stringify(c).includes('sk_test'));
 
     const s = await appel(handler, { action: 'statut', id: c.id });
@@ -76,23 +85,31 @@ test('parcours complet SANS COMPTE : création, attente, SUCCESS, code d\'accès
   } finally { restaurer(); }
 });
 
-test('refus nets : réseau non proposé, pays ignoré, plan ou numéro invalide, code jeton non renouvelable, jamais de rétrogradation', async () => {
+test('refus nets : réseau ou pays non proposé, plan ou numéro invalide, code jeton non renouvelable, jamais de rétrogradation', async () => {
   const { etat, env } = mondeAvecLimites();
   etat.abonnes.push({ code: 'PROX9Y8Z', plan: 'pro', expire_le: '2030-01-01', jetons_audit: 0 }, { code: 'JETONZ12', plan: 'jeton', expire_le: null, jetons_audit: 2 });
   const restaurer = avecEnv(env);
   try {
     const { default: handler } = await import('../api/data.js?t=' + Date.now());
     assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, reseau: 'wave_sn' })).erreur, 'reseau_invalide');
+    assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, reseau: 'wave_ci' })).erreur, 'reseau_invalide', 'réseau d\'un autre pays');
+    assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, pays: 'SN', reseau: 'wave_sn' })).erreur, 'pays_invalide');
+    assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, pays: 'GH', reseau: 'mtn_gh' })).erreur, 'pays_invalide', 'pays hors Afrique francophone');
+    assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, pays: 'CI', reseau: 'orange_ci' })).erreur, 'otp_requis', 'OTP Orange exigé avant d\'encaisser');
     assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, plan: 'gratuit' })).erreur, 'plan_invalide');
     assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, telephone: '12' })).erreur, 'telephone_invalide');
     assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, plan: 'creator', codeExistant: 'PROX9Y8Z' })).erreur, 'plan_inferieur', 'un paiement Creator ne rétrograde pas un code Pro');
     assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, plan: 'pro', codeExistant: 'JETONZ12' })).erreur, 'code_jeton_non_renouvelable', 'refusé AVANT d\'encaisser');
     assert.equal(etat.paiements.length, 0, 'aucun de ces refus n\'a créé de paiement');
-    assert.equal(etat.appelsSaspay.length, 0, 'ni appelé SasPay');
-    // Un pays envoyé par le client est ignoré : toujours le Bénin.
-    const ok = await appel(handler, { action: 'creer', ...FORMULAIRE, pays: 'SN' });
+    assert.equal(etat.appelsSaspay.filter(a => /softpay|verify/.test(a.u)).length, 0, 'ni encaissé chez SasPay (lire le catalogue reste permis)');
+    // Un pays valide avec son réseau : indicatif et devise du pays.
+    const ok = await appel(handler, { action: 'creer', ...FORMULAIRE, pays: 'CI', reseau: 'wave_ci', telephone: '07 07 07 07 07' });
     assert.equal(ok.ok, true);
-    assert.equal(etat.corpsCreation.country, 'BJ');
+    assert.equal(etat.corpsCreation.country, 'CI');
+    assert.equal(etat.corpsCreation.customer.phone, '+2250707070707');
+    const orangeOk = await appel(handler, { action: 'creer', ...FORMULAIRE, pays: 'CI', reseau: 'orange_ci', otp: '123456' });
+    assert.equal(orangeOk.ok, true);
+    assert.equal(etat.corpsCreation.otp, '123456');
     // Pro peut renouveler son propre code Pro ; Creator peut passer Pro.
     assert.equal((await appel(handler, { action: 'creer', ...FORMULAIRE, plan: 'pro', codeExistant: 'PROX9Y8Z' })).ok, true);
   } finally { restaurer(); }
@@ -113,7 +130,7 @@ test('filets anti-abus : 12 paiements par IP et par jour, 5 par numéro, sans ja
     // Même IP, numéros différents : plafond de 12.
     let refus = null;
     for (let i = 0; i < 14; i++) {
-      const r = await appel(handler, { action: 'creer', ...FORMULAIRE, telephone: '+2299700' + String(1000 + i) }, '9.9.9.9');
+      const r = await appel(handler, { action: 'creer', ...FORMULAIRE, telephone: '9700' + String(1000 + i) }, '9.9.9.9');
       if (!r.ok && refus === null) refus = i;
     }
     assert.equal(refus, 12, 'le 13e paiement d\'une même IP est refusé');

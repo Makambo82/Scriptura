@@ -13,7 +13,8 @@
 //  resource=generations | series | profil | admin-stats | montages-video
 // ═══════════════════════════════════════════════════════════
 
-import { configSaspay, configSaspayUtilisable, reseauxProposes, lireTarifs, lirePays, lireDocumentation } from './_lib/saspay.js';
+import { configSaspay, configSaspayUtilisable, lireTarifs, lirePays, lireDocumentation } from './_lib/saspay.js';
+import { catalogueDePaiement, modeFrais } from './_lib/saspay-catalogue.js';
 import { traiterWebhookSaspay } from './_lib/saspay-webhook.js';
 import { creerPaiement, verifierEtActiver } from './_lib/paiements.js';
 import { resoudreDroits, lireUsageMontageImages, lireUsageImages, lireUsageAnonyme, verifierAccesMontage, verifierLimiteAnonyme, verifierLimiteGenerique, codeAccesRefuse } from './_lib/acces.js';
@@ -707,9 +708,13 @@ async function handleAdminStats(req, res, cfg, body) {
     if (utilisable.erreur) return res.status(200).json({ ok: false, erreur: utilisable.erreur });
     const sp = utilisable.cfg;
     try {
-      const rep = body.action === 'paiement-creer'
-        ? await creerPaiement(cfg, sp, body)
-        : await verifierEtActiver(cfg, sp, body.id);
+      let rep;
+      if (body.action === 'paiement-creer') {
+        const catalogue = await catalogueDePaiement(sp);
+        rep = catalogue ? await creerPaiement(cfg, sp, { ...body, catalogue }) : { ok: false, erreur: 'paiement_indisponible' };
+      } else {
+        rep = await verifierEtActiver(cfg, sp, body.id);
+      }
       return res.status(200).json(rep);
     } catch (e) {
       return res.status(200).json({ ok: false, erreur: 'indisponible' });
@@ -1660,9 +1665,16 @@ async function handlePaiementPublic(req, res, body) {
   const disponible = !!cfg && !utilisable.erreur;
 
   if (action === 'options') {
+    // Pays et réseaux ouverts chez SasPay, lus en direct (voir
+    // api/_lib/saspay-catalogue.js). Aucun réseau écrit en dur.
+    const catalogue = disponible ? await catalogueDePaiement(utilisable.cfg) : null;
+    const ok = !!catalogue && catalogue.length > 0;
     return res.status(200).json({
-      ok: true, disponible, devise: 'XOF', pays: 'BJ',
-      reseaux: disponible ? reseauxProposes() : []
+      ok: true, disponible: ok, fraisMode: modeFrais(),
+      pays: ok ? catalogue.map(p => ({
+        code: p.code, nom: p.nom, devise: p.devise, indicatif: p.indicatif, taux: p.taux,
+        reseaux: p.reseaux.map(r => ({ code: r.code, nom: r.nom, otp: r.otp, otpInstructions: r.otpInstructions }))
+      })) : []
     });
   }
   if (action !== 'creer' && action !== 'statut') return res.status(400).json({ ok: false, erreur: 'action_inconnue' });
@@ -1673,11 +1685,12 @@ async function handlePaiementPublic(req, res, body) {
 
   try {
     if (action === 'creer') {
-      const reseau = String(body.reseau || '').trim().toLowerCase();
-      if (!reseauxProposes().some(r => r.code === reseau)) return res.status(200).json({ ok: false, erreur: 'reseau_invalide' });
-      // Pays imposé (Bénin) : rien d'autre n'est proposé aujourd'hui.
+      // Pays et réseaux : seuls ceux qu'ouvre SasPay (catalogue lu en direct),
+      // jamais une valeur libre du navigateur.
+      const catalogue = await catalogueDePaiement(sp);
+      if (!catalogue) return res.status(200).json({ ok: false, erreur: 'paiement_indisponible' });
       const rep = await creerPaiement(cfg, sp, {
-        ...body, reseau, pays: 'BJ',
+        ...body, catalogue,
         // Compté seulement pour une demande VALIDE, juste avant d'encaisser.
         avantEncaissement: async ({ telephone }) => {
           const ip = await verifierLimiteGenerique(req, null, 'paiement-creer', PLAFOND_PAIEMENT_CREER_IP_JOUR);

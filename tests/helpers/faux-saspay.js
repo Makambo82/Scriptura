@@ -12,7 +12,7 @@ function creerRes() {
 // Faux Supabase (tables paiements + abonnes en mémoire) et faux SasPay.
 function monde({ statutSaspay = 'SUCCESS', montantSaspay, deviseSaspay, refusCreation = null, verifyHttp = null, charged = null } = {}) {
   const etat = { paiements: [], abonnes: [], appelsSaspay: [], corpsCreation: null, entetesCreation: null };
-  const cfgSupabase = { SUPABASE_URL: 'https://exemple.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'cle-service-role-test', SASPAY_SECRET_KEY: CLE_SECRETE, CODE_ADMIN: 'ADMIN-TEST' };
+  const cfgSupabase = { SUPABASE_URL: 'https://exemple.supabase.co', SUPABASE_SERVICE_ROLE_KEY: 'cle-service-role-test', SASPAY_SECRET_KEY: CLE_SECRETE, CODE_ADMIN: 'ADMIN-TEST', SASPAY_CATALOGUE_SANS_CACHE: '1' };
   const rep = (corps, ok = true, status = 200) => ({ ok, status, json: async () => corps });
 
   global.fetch = async (url, opts = {}) => {
@@ -22,6 +22,7 @@ function monde({ statutSaspay = 'SUCCESS', montantSaspay, deviseSaspay, refusCre
 
     if (u.startsWith('https://api.saspay.me')) {
       etat.appelsSaspay.push({ u, methode, entetes: opts.headers || {}, corps });
+      if (u.endsWith('/pricing/my-rates/')) return rep({ success: true, code: 200, data: LIGNES_TARIFS_TEST });
       if (u.endsWith('/payments/softpay/')) {
         etat.corpsCreation = corps; etat.entetesCreation = opts.headers;
         if (refusCreation) return rep({ success: false, message: refusCreation }, false, 400);
@@ -72,8 +73,37 @@ async function chargerLibs() {
 }
 function avecEnv(env) { const avant = { ...process.env }; Object.assign(process.env, env); return () => { process.env = avant; }; }
 
-const CLIENT = { prenom: 'Awa', nom: 'Sossou', email: 'awa@example.com', telephone: '+22997505050', reseau: 'mtn_bj', pays: 'BJ' };
+// Lignes au format de GET /pricing/my-rates/ (structure réelle de SasPay).
+function ligneTarif(pays, nomPays, devise, reseau, nomReseau, { otp = false, consigne = '', tiers = true, dispo = true } = {}) {
+  return {
+    country_code: pays, country_name: nomPays, currency: devise, network_code: reseau, network_name: nomReseau,
+    payin: { available: dispo, is_custom: false, tiers: tiers ? [{ min_fee: 8, min_amount: 200, max_amount: 100000000, currency: devise, percent: 3.7, fixed: 0, fee_charge_mode: 'ADD_ON' }] : [], otp_required: otp, otp_instructions: consigne },
+    payout: { available: true, tiers: [], otp_required: false, otp_instructions: '' }
+  };
+}
+const LIGNES_TARIFS_TEST = [
+  ligneTarif('BJ', 'Bénin', 'XOF', 'celtiis_bj', 'Celtiis Cash Bénin'),
+  ligneTarif('BJ', 'Bénin', 'XOF', 'mtn_bj', 'MTN Bénin'),
+  ligneTarif('BJ', 'Bénin', 'XOF', 'moov_bj', 'Moov Bénin'),
+  ligneTarif('CI', "Côte d'Ivoire", 'XOF', 'orange_ci', 'Orange Money CI', { otp: true, consigne: 'Sur votre téléphone, composez #144*82# puis choisissez l\'option 2 pour obtenir votre code de paiement.' }),
+  ligneTarif('CI', "Côte d'Ivoire", 'XOF', 'wave_ci', 'Wave CI'),
+  ligneTarif('CI', "Côte d'Ivoire", 'XOF', 'mtn_ci', 'MTN MoMo CI'),
+  ligneTarif('GH', 'Ghana', 'GHS', 'mtn_gh', 'MTN MoMo Ghana')
+];
+// Catalogue tel que le construit api/_lib/saspay-catalogue.js sur ces lignes.
+const CATALOGUE_TEST = [
+  { code: 'BJ', nom: 'Bénin', devise: 'XOF', indicatif: '229', taux: 1, reseaux: [
+    { code: 'celtiis_bj', nom: 'Celtiis Cash Bénin', otp: false, otpInstructions: '' },
+    { code: 'moov_bj', nom: 'Moov Bénin', otp: false, otpInstructions: '' },
+    { code: 'mtn_bj', nom: 'MTN Bénin', otp: false, otpInstructions: '' }] },
+  { code: 'CI', nom: "Côte d'Ivoire", devise: 'XOF', indicatif: '225', taux: 1, reseaux: [
+    { code: 'mtn_ci', nom: 'MTN MoMo CI', otp: false, otpInstructions: '' },
+    { code: 'orange_ci', nom: 'Orange Money CI', otp: true, otpInstructions: 'Composez #144*82#' },
+    { code: 'wave_ci', nom: 'Wave CI', otp: false, otpInstructions: '' }] }
+];
+
+const CLIENT = { prenom: 'Awa', nom: 'Sossou', email: 'awa@example.com', telephone: '+22997505050', reseau: 'mtn_bj', pays: 'BJ', catalogue: CATALOGUE_TEST };
 const CFG_SB = (env) => ({ url: env.SUPABASE_URL, key: env.SUPABASE_SERVICE_ROLE_KEY });
 
 
-module.exports = { CLE_SECRETE, creerRes, monde, chargerLibs, avecEnv, CLIENT, CFG_SB };
+module.exports = { CLE_SECRETE, creerRes, monde, chargerLibs, avecEnv, CLIENT, CFG_SB, ligneTarif, LIGNES_TARIFS_TEST, CATALOGUE_TEST };

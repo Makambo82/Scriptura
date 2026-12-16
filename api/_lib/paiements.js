@@ -18,7 +18,8 @@
 // ═══════════════════════════════════════════════════════════════════════
 
 import { randomUUID } from 'node:crypto';
-import { creerPaiementSoftpay, verifierPaiement, normaliserTelephone } from './saspay.js';
+import { creerPaiementSoftpay, verifierPaiement } from './saspay.js';
+import { prixEnDevise, modeFrais, normaliserTelephonePays } from './saspay-catalogue.js';
 
 const PRIX = {
   creator: 6000,
@@ -29,7 +30,6 @@ const PRIX = {
   jetonVisiteur: { 1: 3500, 2: 6000, 3: 9000 }
 };
 
-const DEVISE = 'XOF';
 const DUREE_ABONNEMENT_JOURS = 30;
 const LETTRES_PRENOM = /[^A-ZÀÂÄÉÈÊËÏÎÔÖÙÛÜŸÇ]/g;
 
@@ -143,33 +143,55 @@ async function activerOffre(cfg, p) {
 
 // ───────── Création du paiement ─────────
 
-const RESEAU_RE = /^[a-z0-9_]{2,30}$/;
-const PAYS_RE = /^[A-Z]{2}$/;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,190}\.[^\s@]{2,}$/;
+const OTP_RE = /^[0-9A-Za-z]{3,12}$/;
 
 function masquerTelephone(tel) {
   return tel.slice(0, 4) + '***' + tel.slice(-3);
 }
 
-// params : { plan, qte, prenom, nom, email, telephone, reseau, pays, codeExistant }
-// Renvoie { ok:true, id, statut, lien, instructions } ou { ok:false, erreur }.
+// SasPay EXIGE un e-mail, un prénom et un nom pour le client. Le créateur n'a
+// rien de plus à saisir que son prénom et son téléphone : ce qui manque est
+// rempli par une valeur neutre. L'e-mail neutre est unique par paiement ;
+// SASPAY_EMAIL_CLIENT (une boîte du propriétaire, ex. nom@gmail.com) le rend
+// joignable (nom+pay1a2b3c4d@gmail.com) : les éventuels reçus de SasPay
+// arrivent chez lui. Sans elle, une adresse réservée (example.com), jamais
+// livrable.
+function emailClient(fourni, id) {
+  if (fourni && EMAIL_RE.test(fourni)) return fourni;
+  const tag = 'pay' + String(id).replace(/-/g, '').slice(0, 8);
+  const m = /^([^\s@+]{1,64})(?:\+[^\s@]*)?@([^\s@]{1,190})$/.exec((process.env.SASPAY_EMAIL_CLIENT || '').trim());
+  return m ? m[1] + '+' + tag + '@' + m[2] : 'client+' + tag + '@example.com';
+}
+
+// params : { plan, qte, prenom, telephone, pays, reseau, otp, email?, nom?,
+//            codeExistant?, catalogue, avantEncaissement? }
+// `catalogue` : pays et réseaux ouverts (api/_lib/saspay-catalogue.js), fourni
+// par le serveur, JAMAIS par le navigateur.
+// Renvoie { ok:true, id, statut, lien, instructions, montant, devise } ou
+// { ok:false, erreur }.
 async function creerPaiement(cfg, saspay, params) {
+  const catalogue = Array.isArray(params.catalogue) ? params.catalogue : [];
   const plan = String(params.plan || '').toLowerCase();
   const codeExistant = String(params.codeExistant || '').trim().toUpperCase() || null;
   const prenom = prenomNettoye(params.prenom);
-  const nom = String(params.nom || '').trim().slice(0, 40);
-  const email = String(params.email || '').trim();
-  const telephone = normaliserTelephone(params.telephone);
-  const reseau = String(params.reseau || '').trim().toLowerCase();
-  const pays = String(params.pays || 'BJ').trim().toUpperCase();
+  const nom = String(params.nom || '').trim().slice(0, 40) || 'Client';
+  const emailFourni = String(params.email || '').trim();
+  const paysCode = String(params.pays || '').trim().toUpperCase();
+  const reseauCode = String(params.reseau || '').trim().toLowerCase();
 
   if (!['creator', 'pro', 'jeton'].includes(plan)) return { ok: false, erreur: 'plan_invalide' };
-  if (!codeExistant && !prenom) return { ok: false, erreur: 'prenom_invalide' };
-  if (!nom) return { ok: false, erreur: 'nom_invalide' };
-  if (!EMAIL_RE.test(email)) return { ok: false, erreur: 'email_invalide' };
+  const pays = catalogue.find(p => p.code === paysCode);
+  if (!pays) return { ok: false, erreur: 'pays_invalide' };
+  const reseau = pays.reseaux.find(r => r.code === reseauCode);
+  if (!reseau) return { ok: false, erreur: 'reseau_invalide' };
+  const telephone = normaliserTelephonePays(params.telephone, pays.indicatif);
   if (!telephone) return { ok: false, erreur: 'telephone_invalide' };
-  if (!RESEAU_RE.test(reseau)) return { ok: false, erreur: 'reseau_invalide' };
-  if (!PAYS_RE.test(pays)) return { ok: false, erreur: 'pays_invalide' };
+  if (!codeExistant && !prenom) return { ok: false, erreur: 'prenom_invalide' };
+  if (emailFourni && !EMAIL_RE.test(emailFourni)) return { ok: false, erreur: 'email_invalide' };
+  // Réseau qui exige un code généré par le client AVANT de payer.
+  const otp = String(params.otp || '').trim();
+  if (reseau.otp && !OTP_RE.test(otp)) return { ok: false, erreur: 'otp_requis' };
 
   let planExistant = null;
   if (codeExistant) {
@@ -189,6 +211,10 @@ async function creerPaiement(cfg, saspay, params) {
   }
   const offre = calculerOffre({ plan, qte: params.qte, planExistant });
   if (offre.erreur) return { ok: false, erreur: offre.erreur };
+  // Prix dans la devise du pays (identique en FCFA XOF/XAF ; autre devise
+  // seulement si un taux est configuré, sinon le pays n'est pas proposé).
+  const montant = prixEnDevise(offre.montant, pays);
+  if (montant == null) return { ok: false, erreur: 'devise_non_prise_en_charge' };
 
   // Dernier garde-fou AVANT d'enregistrer et d'encaisser (filets anti-abus de
   // l'appelant) : seules les demandes valides qui vont réellement faire sonner
@@ -200,28 +226,30 @@ async function creerPaiement(cfg, saspay, params) {
 
   const id = randomUUID();
   const ins = await sb(cfg, 'POST', 'paiements', {
-    id, plan, qte: offre.qte, montant: offre.montant, devise: DEVISE, pays, reseau,
+    id, plan, qte: offre.qte, montant, devise: pays.devise, pays: pays.code, reseau: reseau.code,
     prenom: prenom || null, telephone_masque: masquerTelephone(telephone),
     code_existant: codeExistant, statut: 'en_attente', mode: saspay.test ? 'test' : 'live'
   }, 'return=minimal');
   if (!ins.ok) return { ok: false, erreur: 'enregistrement_impossible' };
 
   const rep = await creerPaiementSoftpay(saspay, {
-    montant: offre.montant, devise: DEVISE, pays, reseau,
+    montant, devise: pays.devise, pays: pays.code, reseau: reseau.code,
     description: 'Scriptura, ' + offre.libelle,
-    client: { email, prenom: prenom || 'Client', nom, telephone },
+    client: { email: emailClient(emailFourni, id), prenom: prenom || 'Client', nom, telephone },
     // Notre identifiant sert de clé d'idempotence : un nouvel essai réseau de
     // CETTE demande ne débite jamais le client deux fois.
     idempotence: id,
     // Renvoyé dans les confirmations (webhooks) : retrouve NOTRE paiement.
-    metadata: { paiement_id: id, plan, app: 'scriptura' }
+    metadata: { paiement_id: id, plan, app: 'scriptura' },
+    fraisMode: modeFrais(),
+    otp: reseau.otp ? otp : null
   });
   if (!rep.ok) {
     await sb(cfg, 'PATCH', 'paiements?id=eq.' + id, { statut: 'echoue', erreur: String(rep.erreur || '').slice(0, 240) }, 'return=minimal');
     return { ok: false, erreur: 'saspay_refuse', detail: rep.erreur };
   }
   await sb(cfg, 'PATCH', 'paiements?id=eq.' + id, { saspay_id: rep.id }, 'return=minimal');
-  return { ok: true, id, statut: rep.statut, lien: rep.lien, instructions: rep.instructions, montant: offre.montant, devise: DEVISE };
+  return { ok: true, id, statut: rep.statut, lien: rep.lien, instructions: rep.instructions, montant, devise: pays.devise };
 }
 
 // ───────── Vérification et activation ─────────

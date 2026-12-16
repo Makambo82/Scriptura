@@ -27,7 +27,7 @@ test('le prix est décidé par le serveur : un montant envoyé par le navigateur
     const jetons = await paiements.creerPaiement(CFG_SB(env), sp, { ...CLIENT, plan: 'jeton', qte: 3 });
     assert.equal(etat.corpsCreation.amount, '9000.00', '3 jetons pour un visiteur sans abonnement');
 
-    for (const faux of [{ plan: 'jeton', qte: 99 }, { plan: 'gratuit' }, { plan: 'creator', telephone: '0597505050' }, { plan: 'creator', email: 'pas-un-email' }, { plan: 'creator', reseau: 'MTN BJ; drop' }]) {
+    for (const faux of [{ plan: 'jeton', qte: 99 }, { plan: 'gratuit' }, { plan: 'creator', telephone: '12' }, { plan: 'creator', email: 'pas-un-email' }, { plan: 'creator', reseau: 'MTN BJ; drop' }]) {
       const mauvais = await paiements.creerPaiement(CFG_SB(env), sp, { ...CLIENT, ...faux });
       assert.equal(mauvais.ok, false, JSON.stringify(faux) + ' doit être refusé');
     }
@@ -317,4 +317,104 @@ test('« Voir les pays, réseaux et frais » : trois lectures séparées, si l\'
     assert.match(panne.corpsRecu.section.texte, /Indisponible/);
     for (const r of [pays, tarifs, doc, panne]) assert.ok(!JSON.stringify(r.corpsRecu).includes('sk_test'));
   } finally { global.fetch = fetchBase; restaurer(); }
+});
+
+test('multi-pays : pays et réseau viennent du catalogue SasPay, jamais d\'une valeur libre ; devise, pays, frais DEDUCTED et métadonnées partent à SasPay', async () => {
+  const { etat, env } = monde();
+  const restaurer = avecEnv(env);
+  try {
+    const { saspay, paiements } = await chargerLibs();
+    const sp = saspay.configSaspay();
+    const cfg = CFG_SB(env);
+    const ci = await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator', pays: 'ci', reseau: 'WAVE_CI', telephone: '07 07 07 07 07' });
+    assert.equal(ci.ok, true, JSON.stringify(ci));
+    assert.equal(etat.corpsCreation.country, 'CI');
+    assert.equal(etat.corpsCreation.network, 'wave_ci');
+    assert.equal(etat.corpsCreation.currency, 'XOF');
+    assert.equal(etat.corpsCreation.customer.phone, '+225' + '0707070707', 'l\'indicatif du pays choisi est ajouté, les zéros de tête sont conservés');
+    assert.equal(etat.corpsCreation.fee_charge_mode, 'DEDUCTED', 'le client paie exactement le prix affiché');
+    assert.ok(!('otp' in etat.corpsCreation), 'pas d\'OTP sur un réseau qui n\'en exige pas');
+    assert.equal(etat.paiements[0].pays, 'CI');
+    assert.equal(etat.paiements[0].devise, 'XOF');
+
+    // Un réseau d'un AUTRE pays, un pays absent du catalogue : refusés avant d'encaisser.
+    const avant = etat.appelsSaspay.length;
+    assert.equal((await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator', pays: 'BJ', reseau: 'wave_ci' })).erreur, 'reseau_invalide');
+    assert.equal((await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator', pays: 'SN', reseau: 'wave_sn' })).erreur, 'pays_invalide');
+    assert.equal((await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator', catalogue: [] })).erreur, 'pays_invalide', 'sans catalogue : rien n\'est possible');
+    assert.equal(etat.appelsSaspay.length, avant, 'aucun appel à SasPay pour ces refus');
+
+    // Mode de frais ADD_ON si le propriétaire le choisit.
+    process.env.SASPAY_FRAIS = 'ADD_ON';
+    await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator' });
+    assert.equal(etat.corpsCreation.fee_charge_mode, 'ADD_ON');
+  } finally { restaurer(); }
+});
+
+test('OTP préalable (Orange Money CI et Burkina) : exigé AVANT d\'encaisser, transmis à SasPay, jamais envoyé sur un réseau qui n\'en veut pas', async () => {
+  const { etat, env } = monde();
+  const restaurer = avecEnv(env);
+  try {
+    const { saspay, paiements } = await chargerLibs();
+    const sp = saspay.configSaspay();
+    const cfg = CFG_SB(env);
+    const base = { ...CLIENT, plan: 'creator', pays: 'CI', reseau: 'orange_ci', telephone: '07 07 07 07 07' };
+    for (const mauvais of ['', '  ', 'ab', 'code trop long pour un otp', 'a;b']) {
+      assert.equal((await paiements.creerPaiement(cfg, sp, { ...base, otp: mauvais })).erreur, 'otp_requis', JSON.stringify(mauvais));
+    }
+    assert.equal(etat.appelsSaspay.length, 0, 'rien n\'est envoyé à SasPay sans le code');
+    assert.equal(etat.paiements.length, 0, 'ni enregistré');
+    const ok = await paiements.creerPaiement(cfg, sp, { ...base, otp: ' 482913 ' });
+    assert.equal(ok.ok, true);
+    assert.equal(etat.corpsCreation.otp, '482913');
+    await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator', otp: '123456' });
+    assert.ok(!('otp' in etat.corpsCreation), 'un OTP envoyé sur MTN Bénin est ignoré');
+  } finally { restaurer(); }
+});
+
+test('SasPay exige e-mail, prénom et nom : le créateur n\'a qu\'un prénom et un téléphone, le reste est neutre ; e-mail joignable si SASPAY_EMAIL_CLIENT est défini', async () => {
+  const { etat, env } = monde();
+  const restaurer = avecEnv(env);
+  try {
+    const { saspay, paiements } = await chargerLibs();
+    const sp = saspay.configSaspay();
+    const cfg = CFG_SB(env);
+    const seulement = { plan: 'creator', prenom: 'Awa', telephone: '97505050', pays: 'BJ', reseau: 'mtn_bj', catalogue: CLIENT.catalogue };
+    const a = await paiements.creerPaiement(cfg, sp, seulement);
+    assert.equal(a.ok, true);
+    const c = etat.corpsCreation.customer;
+    assert.deepEqual([c.first_name, c.last_name, c.phone], ['AWA', 'Client', '+22997505050']);
+    assert.match(c.email, /^client\+pay[0-9a-f]{8}@example\.com$/, 'e-mail neutre et unique par paiement : ' + c.email);
+
+    process.env.SASPAY_EMAIL_CLIENT = 'patron+ancien@gmail.com';
+    await paiements.creerPaiement(cfg, sp, seulement);
+    assert.match(etat.corpsCreation.customer.email, /^patron\+pay[0-9a-f]{8}@gmail\.com$/, 'les reçus arrivent chez le propriétaire');
+    delete process.env.SASPAY_EMAIL_CLIENT;
+
+    await paiements.creerPaiement(cfg, sp, { ...seulement, email: 'awa@vrai-mail.com' });
+    assert.equal(etat.corpsCreation.customer.email, 'awa@vrai-mail.com', 'un e-mail donné par le créateur est respecté');
+    assert.equal((await paiements.creerPaiement(cfg, sp, { ...seulement, email: 'pas un mail' })).erreur, 'email_invalide');
+  } finally { restaurer(); }
+});
+
+test('autre monnaie que le FCFA : proposée seulement avec un taux, prix converti et arrondi, vérifié dans cette devise', async () => {
+  const { etat, env } = monde({ statutSaspay: 'SUCCESS', deviseSaspay: 'GNF', montantSaspay: '90000.00' });
+  const restaurer = avecEnv(env);
+  try {
+    const { saspay, paiements } = await chargerLibs();
+    const sp = saspay.configSaspay();
+    const cfg = CFG_SB(env);
+    const gn = [{ code: 'GN', nom: 'Guinée', devise: 'GNF', indicatif: '224', taux: 15, reseaux: [{ code: 'mtn_gn', nom: 'MTN MoMo Guinea', otp: false, otpInstructions: '' }] }];
+    const c = await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator', pays: 'GN', reseau: 'mtn_gn', telephone: '620000000', catalogue: gn });
+    assert.equal(c.ok, true, JSON.stringify(c));
+    assert.equal(etat.corpsCreation.currency, 'GNF');
+    assert.equal(etat.corpsCreation.amount, '90000.00', '6 000 FCFA x 15');
+    assert.equal(etat.corpsCreation.customer.phone, '+224620000000');
+    assert.equal(c.devise, 'GNF');
+    const act = await paiements.verifierEtActiver(cfg, sp, c.id);
+    assert.equal(act.statut, 'reussi', 'le montant payé est comparé dans SA devise, pas en FCFA');
+    // Sans taux : pas de prix honnête.
+    const sansTaux = [{ ...gn[0], taux: null }];
+    assert.equal((await paiements.creerPaiement(cfg, sp, { ...CLIENT, plan: 'creator', pays: 'GN', reseau: 'mtn_gn', catalogue: sansTaux })).erreur, 'devise_non_prise_en_charge');
+  } finally { restaurer(); }
 });

@@ -27,9 +27,11 @@ const _PAIEMENT_ERREURS = {
   prenom_invalide: 'Indique un prénom (lettres seulement), ou un code existant.',
   nom_invalide: 'Indique un nom.',
   email_invalide: 'Indique une adresse e-mail valide.',
-  telephone_invalide: 'Numéro invalide : format international, par exemple +22997505050.',
-  reseau_invalide: 'Réseau invalide, par exemple mtn_bj.',
-  pays_invalide: 'Pays invalide, par exemple BJ.',
+  telephone_invalide: 'Numéro invalide : écris-le en entier ou en format international, par exemple +22997505050.',
+  otp_requis: 'Ce réseau exige un code de paiement préalable (champ « Code OTP »).',
+  devise_non_prise_en_charge: 'Devise non prise en charge pour ce pays (taux manquant dans SASPAY_TAUX).',
+  reseau_invalide: 'Réseau non ouvert pour ce pays chez SasPay (voir « Voir les pays, réseaux et frais »).',
+  pays_invalide: 'Pays non ouvert chez SasPay ou hors Afrique francophone (code à deux lettres, par exemple BJ, CI, SN).',
   code_introuvable: 'Ce code existant est introuvable.',
   code_jeton_non_renouvelable: 'Un code jeton ne se renouvelle pas : choisis un pack de jetons.',
   saspay_non_configure: 'La clé SasPay n\'est pas configurée (variable SASPAY_SECRET_KEY dans Vercel).',
@@ -83,7 +85,9 @@ function carteSaspayHTML() {
     <input type="text" class="ctx-input" id="paiementNom" placeholder="Nom" maxlength="40" style="margin-top:8px"/>
     <input type="email" class="ctx-input" id="paiementEmail" placeholder="E-mail" maxlength="120" style="margin-top:8px"/>
     <input type="tel" class="ctx-input" id="paiementTel" placeholder="+22997505050" maxlength="20" style="margin-top:8px"/>
-    <input type="text" class="ctx-input" id="paiementReseau" value="mtn_bj" placeholder="Réseau, ex. mtn_bj" maxlength="30" style="margin-top:8px"/>
+    <input type="text" class="ctx-input" id="paiementPays" value="BJ" placeholder="Pays, ex. BJ, CI, SN" maxlength="2" style="margin-top:8px;text-transform:uppercase"/>
+    <input type="text" class="ctx-input" id="paiementReseau" value="mtn_bj" placeholder="Réseau, ex. mtn_bj, orange_ci" maxlength="30" style="margin-top:8px"/>
+    <input type="text" class="ctx-input" id="paiementOtp" placeholder="Code OTP (réseaux qui l'exigent)" maxlength="12" style="margin-top:8px"/>
     <input type="text" class="ctx-input" id="paiementCodeExistant" placeholder="Code existant (facultatif)" maxlength="30" style="margin-top:8px;text-transform:uppercase"/>
     <button type="button" class="btn-generate" style="margin-top:12px;width:100%" id="paiementBtn" onclick="lancerPaiementSaspay()">Lancer le paiement</button>
     <button type="button" class="grid-btn" style="margin-top:10px;width:100%" id="paiementReseauxBtn" onclick="voirReseauxPaiement()">Voir les pays, réseaux et frais</button>
@@ -214,7 +218,7 @@ async function lancerPaiementSaspay() {
     qte: plan === 'jeton' ? _paiementQteChoisie() : 1,
     prenom: val('paiementPrenom').trim(), nom: val('paiementNom').trim(),
     email: val('paiementEmail').trim(), telephone: val('paiementTel').trim(),
-    reseau: val('paiementReseau').trim(), pays: 'BJ',
+    reseau: val('paiementReseau').trim(), pays: (val('paiementPays').trim() || 'BJ').toUpperCase(), otp: val('paiementOtp').trim(),
     codeExistant: val('paiementCodeExistant').trim()
   };
   btn.disabled = true;

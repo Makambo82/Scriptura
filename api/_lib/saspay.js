@@ -54,21 +54,6 @@ function paiementDesactive() {
   return (process.env.SASPAY_DESACTIVER || '').trim() === '1';
 }
 
-// Réseaux de paiement proposés au client, par défaut MTN Bénin (le seul code
-// documenté par SasPay : mtn_bj). Les autres se déclarent dans Vercel sans
-// toucher au code, après les avoir lus dans « Voir les réseaux et les frais »
-// du Tableau de bord : SASPAY_RESEAUX="mtn_bj:MTN Mobile Money,moov_bj:Moov Money".
-const RESEAUX_PAR_DEFAUT = [{ code: 'mtn_bj', libelle: 'MTN Mobile Money' }];
-function reseauxProposes() {
-  const brut = (process.env.SASPAY_RESEAUX || '').trim();
-  if (!brut) return RESEAUX_PAR_DEFAUT;
-  const liste = brut.split(',').map(x => x.trim()).filter(Boolean).map(x => {
-    const [code, ...reste] = x.split(':');
-    return { code: String(code || '').trim().toLowerCase(), libelle: reste.join(':').trim() };
-  }).filter(r => /^[a-z0-9_]{2,30}$/.test(r.code)).map(r => ({ code: r.code, libelle: r.libelle || r.code }));
-  return liste.length ? liste : RESEAUX_PAR_DEFAUT;
-}
-
 // { cfg } si on peut appeler SasPay, sinon { erreur } :
 // saspay_non_configure | paiement_desactive.
 function configSaspayUtilisable() {
@@ -144,7 +129,7 @@ function formaterMontant(entier) {
 // Crée un paiement direct. `idempotence` : identifiant UNIQUE de cette
 // tentative (notre id de paiement) : un nouvel essai réseau avec le même
 // identifiant ne débite jamais le client deux fois.
-async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, description, client, idempotence, metadata }) {
+async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, description, client, idempotence, metadata, fraisMode, otp }) {
   const rep = await appeler(cfg, 'POST', CHEMINS.softpay, {
     amount: formaterMontant(montant),
     currency: devise || 'XOF',
@@ -159,7 +144,12 @@ async function creerPaiementSoftpay(cfg, { montant, devise, pays, reseau, descri
     },
     // Renvoyé tel quel dans les confirmations (webhooks) : sert à retrouver
     // NOTRE paiement sans dépendre d'autre chose.
-    ...(metadata ? { metadata } : {})
+    ...(metadata ? { metadata } : {}),
+    // DEDUCTED : le client paie EXACTEMENT le prix affiché (voir modeFrais).
+    ...(fraisMode ? { fee_charge_mode: fraisMode } : {}),
+    // Code de paiement généré par le client AVANT de payer (Orange Money CI et
+    // Burkina) : sans lui, SasPay répond 422 prepayment_otp_missing.
+    ...(otp ? { otp: String(otp) } : {})
   }, idempotence ? { 'Idempotency-Key': idempotence } : null);
   if (!rep.ok) return rep;
   const d = rep.data;
@@ -274,7 +264,6 @@ export {
   configSaspay,
   configSaspayUtilisable,
   paiementDesactive,
-  reseauxProposes,
   creerPaiementSoftpay,
   verifierPaiement,
   lireTarifs,
